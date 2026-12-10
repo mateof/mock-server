@@ -296,6 +296,15 @@ describe('API Routes', () => {
         });
     });
 
+    describe('GET /api/routes/usage', () => {
+        test('is answered by the usage handler, not taken as the id of a route', async () => {
+            const response = await request(app).get('/api/routes/usage');
+
+            expect(response.body.error).not.toBe('Route usage not found');
+            expect(response.status).not.toBe(404);
+        });
+    });
+
     describe('POST /api/create', () => {
         test('should create a new route', async () => {
             const response = await request(app)

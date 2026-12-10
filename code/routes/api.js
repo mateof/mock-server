@@ -240,7 +240,7 @@ router.get('/routes', function(req, res, next) {
     
 });
 
-router.get('/routes/:id', async function(req, res) {
+router.get('/routes/:id(\\d+)', async function(req, res) {
     try {
         const ruta = await routesService.getRoute(req.params.id);
         if (!ruta) return res.status(404).json({ error: `Route ${req.params.id} not found` });
