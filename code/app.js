@@ -27,6 +27,7 @@ const traceService = require('./services/trace.service');
 const accessService = require('./services/access.service');
 const sandboxService = require('./services/sandbox.service');
 const contractService = require('./services/contract.service');
+const mocksDirService = require('./services/mocks-dir.service');
 
 // ===== MIDDLEWARES =====
 const routesMiddleware = require('./middlewares/routes.middleware');
@@ -261,6 +262,8 @@ server.on('listening', () => {
 
   console.log('[APP] Configurando proxy...');
   await proxyMiddleware.configureProxy(app);
+
+  await mocksDirService.start().catch((e) => console.error(`[APP] Carpeta de mocks: ${e.message}`));
 
   console.log('[APP] ==========================================');
   console.log('[APP]      MOCK SERVER LISTO PARA USAR         ');

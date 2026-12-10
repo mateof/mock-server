@@ -226,6 +226,8 @@ async function createTables(newdb) {
     await addColumn(newdb, 'sse_loop', 'INTEGER DEFAULT 0');
     await addColumn(newdb, 'wait_timeout_ms', 'INTEGER DEFAULT 0');
     await addColumn(newdb, 'contract_validation', "TEXT DEFAULT 'inherit'");
+    await addColumn(newdb, 'source_file', 'TEXT');
+    await addColumn(newdb, 'source_hash', 'TEXT');
 
     // Crear índices para optimizar búsquedas de rutas
     await new Promise((resolve) => {

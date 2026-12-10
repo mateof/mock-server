@@ -9,6 +9,7 @@ const { UPLOADS_DIR } = require('./paths');
 const EXPORT_VERSION = '1.1.0';
 const STRATEGIES = ['skip', 'overwrite', 'duplicate'];
 const FILE_COLUMNS = ['fileName', 'filePath', 'fileMimeType'];
+const LOCAL_COLUMNS = ['source_file', 'source_hash'];
 
 const CHILDREN = [
     { key: 'conditions', table: 'conditional_responses', element: 'condition', foreignKey: 'route_id' },
@@ -225,7 +226,7 @@ async function valuesFor(table, record, { skip = [] } = {}) {
     const names = [];
     const values = [];
     for (const column of columns) {
-        if (column.name === 'id' || skip.includes(column.name)) continue;
+        if (column.name === 'id' || skip.includes(column.name) || LOCAL_COLUMNS.includes(column.name)) continue;
         let value = record[column.name];
         if (column.name === 'criteria' && value === undefined) value = record.criterio;
         const coerced = coerce(column, value);

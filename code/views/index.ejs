@@ -6564,6 +6564,7 @@
     sequenceRouteId = null;
     clearSequence();
     CallbacksEditor.limpiar();
+    document.getElementById('routeSourceFile').style.display = 'none';
     updateFaultsFields();
     updateTemplatingFields();
     clearFallbacks();
@@ -6611,6 +6612,8 @@
     document.getElementById("mockScript").value = obj.mock_script || '';
     document.getElementById("sseLoop").checked = obj.sse_loop === 1;
     sequenceRouteId = obj.id;
+    document.getElementById('routeSourceFileName').textContent = obj.source_file || '';
+    document.getElementById('routeSourceFile').style.display = obj.source_file ? '' : 'none';
     setSequence([], obj.sequence_mode);
     CallbacksEditor.limpiar();
     cargarHijosDeRuta(obj.id, obj.sequence_mode);

@@ -368,6 +368,12 @@ function buildServer() {
         search: z.string().optional()
     };
 
+    server.registerTool('mocks_dir', {
+        title: 'Mocks folder',
+        description: "With MOCK_SERVER_MOCKS_DIR set, JSON/YAML files in that folder define routes (same fields as create_route plus sequence, callbacks and docs) and the folder is their source of truth: editing a file updates its routes, deleting it removes them. The server never writes to the folder, and routes made by hand are not touched. action 'status' reports files, routes and errors; 'sync' reads the folder now. To change one of those routes for good, edit its file, not the route.",
+        inputSchema: { action: z.enum(['status', 'sync']).optional() }
+    }, async ({ action }) => run('mocks_dir', async () => ok(action === 'sync' ? await control.syncMocksDir(MCP) : control.mocksDirStatus())));
+
     server.registerTool('import_traffic', {
         title: 'Turn recorded traffic into mocks',
         description: "Creates mock routes from a HAR file exported from browser DevTools (or Charles, Proxyman...), a Postman collection v2.x with saved examples, or a curl command. HAR keeps the latest answer per method and path and skips static files; host and path_prefix narrow it down. Postman uses each request's saved example and turns :id or {{id}} segments into regex routes. curl gives the skeleton of a route; pass the answer in response. Run it first with dry_run to see what it would create.",

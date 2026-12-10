@@ -2193,6 +2193,37 @@ paths:
                     items: { type: object, additionalProperties: true }
         '400': { $ref: '#/components/responses/BadRequest' }
 
+  /mocks-dir:
+    get:
+      tags: [Routes]
+      summary: State of the mocks folder
+      description: |
+        With MOCK_SERVER_MOCKS_DIR set, every JSON or YAML file in that folder describes routes, with the
+        same fields as `POST /routes` plus `sequence`, `callbacks` and `docs`. The folder is the source of
+        truth for those routes: they are updated when the file changes and removed when it goes away. The
+        server never writes to the folder. Routes created by hand are never touched.
+      operationId: mocksDirStatus
+      responses:
+        '200':
+          description: State
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MocksDirStatus' }
+
+  /mocks-dir/sync:
+    post:
+      tags: [Routes]
+      summary: Read the mocks folder now
+      description: Changes are picked up on their own; this is for when the folder lives somewhere that does not report them.
+      operationId: syncMocksDir
+      responses:
+        '200':
+          description: State after the sync
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MocksDirStatus' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
   /callbacks:
     get:
       tags: [Testing]
@@ -2605,6 +2636,22 @@ components:
         error: Route 42 not found
         code: not_found
 
+    MocksDirStatus:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        dir: { type: string, nullable: true }
+        last_sync: { type: string, format: date-time, nullable: true }
+        files:
+          type: array
+          items:
+            type: object
+            properties:
+              file: { type: string }
+              routes: { type: integer }
+              error: { type: string, nullable: true, description: 'Why the file could not be read. Its routes are kept as they were' }
+        conflicts: { type: array, items: { type: string } }
+        removed_last_sync: { type: integer }
     CallbackInput:
       type: object
       required: [url]
@@ -2894,6 +2941,7 @@ components:
         active: { type: boolean }
         wait_mode: { type: boolean }
         wait_timeout_ms: { type: integer, description: 'Active wait releases on its own after this many ms. 0 uses the server default' }
+        source_file: { type: string, nullable: true, description: 'File of the mocks folder this route comes from. The folder wins: editing the file overwrites it' }
         contract_validation: { type: string, enum: [inherit, off] }
         order: { type: integer, description: 'Lower wins when several routes match' }
         tags:

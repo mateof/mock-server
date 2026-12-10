@@ -132,7 +132,8 @@
       "docsHelp": "Instrucións e notas sobre esta ruta: que simula, como se espera que a chamen, con que hai que ter coidado. Escríbese en markdown por convenio. Un asistente conectado por MCP leaa antes de tocar a ruta e pode escribila el mesmo.",
       "waitTimeoutDesc": "Coa espera activa, a petición sóltase soa coa súa resposta ao cumprirse este tempo. 0 usa o valor do servidor (sen límite se non se configurou).",
       "contractValidationDesc": "Desactívaa para probar nesta ruta cousas que o contrato OpenAPI non permite.",
-      "callbacksHelp": "Despois de responder, a ruta chama a estas URL, como unha pasarela de pagamento que confirma un cobro. URL, cabeceiras e corpo aceptan os datos de abaixo. Os erros de rede e os 5xx reinténtanse, e cada envío aparece no log e na traza da petición que o provocou."
+      "callbacksHelp": "Despois de responder, a ruta chama a estas URL, como unha pasarela de pagamento que confirma un cobro. URL, cabeceiras e corpo aceptan os datos de abaixo. Os erros de rede e os 5xx reinténtanse, e cada envío aparece no log e na traza da petición que o provocou.",
+      "sourceFileDesc": "A carpeta de mocks manda: o que cambies aquí pérdese a próxima vez que se edite o ficheiro. Para que dure, cámbiao no ficheiro."
     },
     "proxyTimeout": "Timeout de Petición",
     "proxyFallbacks": "Respostas de Fallback",
@@ -264,7 +265,8 @@
     "callbackSaveError": "Non se puideron gardar os callbacks",
     "callbacksRequest": "Da petición",
     "callbacksResponse": "Da resposta enviada",
-    "callbacksEnvironment": "Do contorno activo"
+    "callbacksEnvironment": "Do contorno activo",
+    "sourceFileTitle": "Esta ruta vén do ficheiro"
   },
   "responseTypes": {
     "json": "JSON",

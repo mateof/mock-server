@@ -16,6 +16,7 @@ module.exports = async () => {
     }
     fs.mkdirSync(path.join(datos, 'uploads'), { recursive: true });
     fs.mkdirSync(path.join(datos, 'import'), { recursive: true });
+    fs.mkdirSync(path.join(datos, 'mocks'), { recursive: true });
 
     console.log(`[e2e] datos limpios en ${datos}`);
 };

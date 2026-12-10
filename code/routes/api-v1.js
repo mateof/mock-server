@@ -412,6 +412,10 @@ router.delete('/sessions/:id/store/:key', atiende(async (req) => control.deleteS
 
 router.post('/import/traffic', atiende(async (req) => control.importTraffic(req.body, API)));
 
+router.get('/mocks-dir', atiende(async () => control.mocksDirStatus()));
+
+router.post('/mocks-dir/sync', atiende(async () => control.syncMocksDir(API)));
+
 router.get('/callbacks', atiende(async (req) => control.listCallbacks({ route_id: numero(req.query.route_id) })));
 
 router.post('/callbacks/cancel', atiende(async (req) => control.cancelCallbacks(req.body, API)));

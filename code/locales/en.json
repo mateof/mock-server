@@ -132,7 +132,8 @@
       "docsHelp": "Instructions and notes about this route: what it simulates, how it is meant to be called, what to watch out for. Markdown is the convention. An assistant connected over MCP reads it before touching the route, and can write it too.",
       "waitTimeoutDesc": "With active wait, the request is released with its response once this time passes. 0 uses the server default (no limit unless configured).",
       "contractValidationDesc": "Turn it off to try on this route things the OpenAPI contract does not allow.",
-      "callbacksHelp": "After answering, the route calls these URLs, as a payment provider confirms a charge. URL, headers and body accept the data below. Network errors and 5xx are retried, and every delivery shows in the log and in the trace of the request that caused it."
+      "callbacksHelp": "After answering, the route calls these URLs, as a payment provider confirms a charge. URL, headers and body accept the data below. Network errors and 5xx are retried, and every delivery shows in the log and in the trace of the request that caused it.",
+      "sourceFileDesc": "The mocks folder wins: what you change here is lost the next time the file is edited. To keep a change, make it in the file."
     },
     "proxyTimeout": "Request Timeout",
     "proxyFallbacks": "Fallback Responses",
@@ -264,7 +265,8 @@
     "callbackSaveError": "Could not save the callbacks",
     "callbacksRequest": "From the request",
     "callbacksResponse": "From the answer sent",
-    "callbacksEnvironment": "From the active environment"
+    "callbacksEnvironment": "From the active environment",
+    "sourceFileTitle": "This route comes from the file"
   },
   "responseTypes": {
     "json": "JSON",

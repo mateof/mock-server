@@ -32,6 +32,7 @@ const sessionService = require('./session.service');
 const contractService = require('./contract.service');
 const callbackService = require('./callback.service');
 const trafficImport = require('./traffic-import.service');
+const mocksDirService = require('./mocks-dir.service');
 const environmentService = require('./environment.service');
 const websocketService = require('./websocket.service');
 const versionService = require('./version.service');
@@ -174,6 +175,7 @@ function toRouteView(row, { detailed = false, includeDocs = false } = {}) {
         wait_mode: row.esperaActiva === 1,
         wait_timeout_ms: row.wait_timeout_ms || 0,
         contract_validation: row.contract_validation === 'off' ? 'off' : 'inherit',
+        source_file: row.source_file || null,
         order: row.orden,
         tags: parse(row.tags) || []
     };
@@ -815,6 +817,18 @@ async function setWebsocketMessages(id, { messages }, { source } = {}) {
 
     anotar(source, `${messages.length} WebSocket message(s) on route ${id}`);
     return { updated: true, route: toRouteView(await routesService.getRoute(id), { detailed: true }) };
+}
+
+function mocksDirStatus() {
+    return mocksDirService.status();
+}
+
+async function syncMocksDir({ source } = {}) {
+    const estado = mocksDirService.status();
+    if (!estado.enabled) throw unprocessable('No mocks folder is configured: set MOCK_SERVER_MOCKS_DIR');
+    const resultado = await mocksDirService.sync();
+    anotar(source, `mocks folder synced: ${resultado.files.length} file(s)`);
+    return resultado;
 }
 
 async function importTraffic(args = {}, { source } = {}) {
@@ -1664,6 +1678,8 @@ module.exports = {
     resetRouteSequence,
     listScenarios,
     importTraffic,
+    mocksDirStatus,
+    syncMocksDir,
     setRouteCallbacks,
     listCallbacks,
     cancelCallbacks,
