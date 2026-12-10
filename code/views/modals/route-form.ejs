@@ -4,6 +4,10 @@
     <div class="modal-content">
       <div class="modal-header">
         <h5 class="modal-title" id="titleModal"><i class="fa fa-map-signs me-2"></i><%= __('routes.newRoute') %></h5>
+        <div class="route-modal-path" id="routeModalPath" hidden>
+          <span class="badge-modern badge-get">GET</span>
+          <code class="route-modal-path-text"></code>
+        </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
@@ -107,6 +111,9 @@
               </div>
             </div>
           </aside>
+          <div class="route-nav-resizer" id="routeNavResizer" role="separator" aria-orientation="vertical"
+               tabindex="0" aria-controls="routeNavPanel" aria-label="<%= __('ui.resizeNav') %>"
+               title="<%= __('ui.resizeNavHint') %>"></div>
 
           <!-- Contenido principal -->
           <div class="route-content-panel" id="routeContentPanel">
