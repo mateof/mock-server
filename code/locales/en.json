@@ -911,7 +911,9 @@
     "intro": "This Mock Server can only be managed from other machines with its access key. The mocks stay open without it.",
     "keyLabel": "Access key",
     "submit": "Sign in",
-    "wrong": "That is not this server's key."
+    "wrong": "That is not this server's key.",
+    "tooMany": "Too many wrong keys from this address. Try again in {{minutes}} min.",
+    "logout": "Sign out"
   },
   "contracts": {
     "title": "OpenAPI contracts",

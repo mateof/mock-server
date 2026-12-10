@@ -257,16 +257,17 @@ The installers are not signed. On macOS, the first time, open the app from Syste
 
 What changes from Docker:
 
-- **Port 3880**, as in the image. If it is taken (for example by a Mock Server container), the app picks another one and says so. The port is kept in `desktop.json`, in the app's data folder.
+- **Port 3880**, as in the image. If it is taken (for example by a Mock Server container), the app picks another one and says so. *Puerto: cambiar…* in the tray sets another one.
 - **Only this machine can reach it** until you tick *Permitir acceso desde la red* in the tray (the desktop menus are in Spanish). Closing the window keeps the server running in the tray, so the mocks and the MCP keep answering; *Salir* stops it.
 - **Your data lives in the app's data folder** (*Archivo, Mostrar la carpeta de datos*). *Archivo, Importar datos de otra instalación* takes a copy of a `database.db` from a repository checkout or from a Docker volume, together with its `uploads/` folder. The original is not modified, and whatever the app had before is moved to `~/.mock-server/desktop-backups`.
 - **The MCP works the same**: Tools, MCP connection shows the command with the address the panel was opened on.
+- **Tray extras**: *Usar una carpeta de mocks…* points the app at a [mocks folder](docs/mocks-dir.md); *Abrir al iniciar sesión* starts it hidden in the tray when you log in (macOS, Windows, and Linux with the AppImage); and when [HTTPS](docs/https.md) is on, *Copiar enlace HTTPS* copies its address.
 
 ### Access from other machines
 
 With *Permitir acceso desde la red* on, the tray shows the address for other machines, and *Pedir clave de acceso a otros equipos* chooses whether they need the access key:
 
-- **With access key** (the default): other machines call the mocks with no change, but the panel asks for the key before letting them in, and `/api`, `/api/v1` and `/mcp` answer 401 without it. Scripts and assistants send it as `Authorization: Bearer <key>` or `X-API-Key: <key>`. The tray copies the key and can generate a new one, which signs everybody out.
+- **With access key** (the default): other machines call the mocks with no change, but the panel asks for the key before letting them in, and `/api`, `/api/v1` and `/mcp` answer 401 without it. Scripts and assistants send it as `Authorization: Bearer <key>` or `X-API-Key: <key>`. The tray copies the key and can generate a new one, which signs everybody out. Whoever signed in sees a *Sign out* button in the panel, and five wrong keys from one address lock it out for 15 minutes.
 - **Without access key**: anybody on your network can manage the server. That includes running code on your machine through route scripts and conditions, so only do this on a network you trust.
 
 The connection is plain `http`: the key travels in the clear, and from other machines the panel's copy buttons do not work because browsers only allow them on secure connections.

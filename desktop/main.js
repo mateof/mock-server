@@ -7,6 +7,8 @@ const { NETWORK_HOST, choosePort, networkLink } = require('./network');
 const { ensureAccessKey, networkSettings, newAccessKey, preferredPort, readPreferences, writePreferences } = require('./preferences');
 const { runImport, startServer } = require('./server');
 const { stageDir } = require('./scripts/targets');
+const { askNumber } = require('./prompt');
+const loginItem = require('./login-item');
 
 const TRAY_ICON = path.join(__dirname, 'assets', 'tray.png');
 const DARK_BACKGROUND = '#12131c';
@@ -20,6 +22,8 @@ let tray = null;
 let quitting = false;
 let busy = false;
 let warnedAboutPort = false;
+let portFromPreferences = false;
+let httpsPort = null;
 
 const userDir = () => app.getPath('userData');
 const dataDir = () => process.env.MOCK_SERVER_DESKTOP_DATA_DIR || path.join(userDir(), 'data');
@@ -38,9 +42,18 @@ async function launchServer() {
   if (current.exposed && current.requireKey) current = ensureAccessKey(userDir());
   const { host, accessKey } = networkSettings(current);
   const wanted = preferredPort(current);
-  const port = await choosePort(running?.port ?? wanted, host);
+  const port = await choosePort(running && !portFromPreferences ? running.port : wanted, host);
+  portFromPreferences = false;
   fs.mkdirSync(dataDir(), { recursive: true });
-  running = await startServer({ serverDir: serverDir(), dataDir: dataDir(), port, host, accessKey, logFile: logFile() });
+  running = await startServer({
+    serverDir: serverDir(),
+    dataDir: dataDir(),
+    port,
+    host,
+    accessKey,
+    mocksDir: current.mocksDir && fs.existsSync(current.mocksDir) ? current.mocksDir : null,
+    logFile: logFile(),
+  });
   running.child.on('exit', (code) => {
     if (quitting || busy) return;
     dialog.showErrorBox('El servidor de Mock Server se ha parado', `Código ${code}. Mira el registro en ${logFile()}`);
@@ -53,7 +66,7 @@ async function launchServer() {
       message: `El puerto ${wanted} está ocupado`,
       detail:
         `Mock Server escucha en el ${port}. Puede que otro Mock Server (por ejemplo el contenedor de Docker) ya esté usando el ${wanted}. ` +
-        `Los clientes que apunten a ${wanted} no llegarán a esta aplicación. El puerto se cambia en ${path.join(userDir(), 'desktop.json')}.`,
+        `Los clientes que apunten a ${wanted} no llegarán a esta aplicación. Puedes elegir otro en la bandeja, «Puerto: cambiar».`,
     });
   }
 }
@@ -68,6 +81,8 @@ async function restartServer(work = async () => {}) {
     busy = false;
   }
   mainWindow?.loadURL(running.url);
+  httpsPort = null;
+  refreshHttps();
 }
 
 async function applyNetworkChange(changes) {
@@ -134,28 +149,113 @@ function createWindow() {
   mainWindow.loadURL(running.url);
 }
 
+async function readHttpsPort() {
+  if (!running) return null;
+  try {
+    const estado = await fetch(`http://127.0.0.1:${running.port}/api/v1/https`, { signal: AbortSignal.timeout(2000) }).then((r) => r.json());
+    return estado.listening ? estado.listening_port : null;
+  } catch {
+    return null;
+  }
+}
+
+function httpsLinkFor(exposed) {
+  if (!httpsPort) return null;
+  const lan = exposed ? networkLink(httpsPort) : null;
+  return lan ? lan.replace(/^http:/, 'https:') : `https://localhost:${httpsPort}`;
+}
+
+async function refreshHttps() {
+  const port = await readHttpsPort();
+  if (port === httpsPort) return;
+  httpsPort = port;
+  refreshTray();
+}
+
 function refreshTray() {
   if (!tray || !running) return;
   const current = preferences();
   const exposed = running.host === NETWORK_HOST;
   const link = networkLink(running.port);
+  const httpsLink = httpsLinkFor(exposed);
   tray.setToolTip(exposed ? `Mock Server · ${link ?? running.url}` : `Mock Server · ${running.url}`);
   tray.setContextMenu(
     trayMenu({
       url: running.url,
+      port: running.port,
       exposed,
       requireKey: current.requireKey,
       networkLink: exposed ? link : null,
+      httpsLink,
+      mocksDir: current.mocksDir,
+      openAtLogin: Boolean(current.openAtLogin),
+      canOpenAtLogin: loginItem.supported(),
       showWindow,
       openInBrowser,
       copyNetworkLink: () => clipboard.writeText(link),
+      copyHttpsLink: () => clipboard.writeText(httpsLink),
       toggleNetwork,
       toggleKey,
       copyKey,
       renewKey,
+      changePort,
+      chooseMocksDir,
+      forgetMocksDir,
+      toggleOpenAtLogin,
       quit: () => app.quit(),
     }),
   );
+}
+
+async function changePort() {
+  const nuevo = await askNumber({
+    parent: mainWindow && mainWindow.isVisible() ? mainWindow : null,
+    title: 'Puerto de Mock Server',
+    label: 'Puerto en el que escucha Mock Server',
+    value: running ? running.port : preferredPort(preferences()),
+    min: 1,
+    max: 65535,
+    hint: 'Los clientes y el comando del MCP tienen que apuntar al nuevo puerto.',
+  });
+  if (!nuevo || (running && nuevo === running.port)) return;
+  portFromPreferences = true;
+  warnedAboutPort = false;
+  await applyNetworkChange({ port: nuevo });
+}
+
+async function chooseMocksDir() {
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    title: 'Carpeta de mocks',
+    message: 'Mock Server mantiene sus rutas al día con los ficheros YAML y JSON de esta carpeta, y nunca escribe en ella',
+    buttonLabel: 'Usar esta carpeta',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (canceled || !filePaths[0]) return;
+  await applyNetworkChange({ mocksDir: filePaths[0] });
+}
+
+async function forgetMocksDir() {
+  const accepted = await confirm({
+    message: '¿Dejar de usar la carpeta de mocks?',
+    detail: 'Las rutas que vienen de sus ficheros se quedan como están, pero dejan de seguir los cambios de la carpeta.',
+    accept: 'Dejar de usarla',
+  });
+  if (!accepted) {
+    refreshTray();
+    return;
+  }
+  await applyNetworkChange({ mocksDir: null });
+}
+
+function toggleOpenAtLogin() {
+  const enable = !preferences().openAtLogin;
+  try {
+    loginItem.apply(app, enable);
+    writePreferences(userDir(), { openAtLogin: enable });
+  } catch (error) {
+    dialog.showErrorBox('No se ha podido cambiar el inicio automático', error.message);
+  }
+  refreshTray();
 }
 
 async function confirm({ message, detail, accept }) {
@@ -320,7 +420,9 @@ async function launch() {
   );
   tray = new Tray(TRAY_ICON);
   refreshTray();
-  createWindow();
+  refreshHttps();
+  setInterval(refreshHttps, 15000).unref();
+  if (!loginItem.startedHidden(app)) createWindow();
 }
 
 if (!app.isPackaged) app.setPath('userData', `${app.getPath('userData')} Dev`);

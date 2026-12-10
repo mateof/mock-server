@@ -33,7 +33,7 @@ function openLog(logFile) {
   return fs.createWriteStream(logFile, { flags: 'a' });
 }
 
-async function startServer({ serverDir, dataDir, port, host, accessKey, logFile }) {
+async function startServer({ serverDir, dataDir, port, host, accessKey, mocksDir, logFile }) {
   const url = `http://localhost:${port}`;
   const lines = [];
   const log = openLog(logFile);
@@ -41,7 +41,7 @@ async function startServer({ serverDir, dataDir, port, host, accessKey, logFile 
     serviceName: 'Mock Server',
     cwd: serverDir,
     stdio: 'pipe',
-    env: serverEnvironment({ port, host, dataDir, accessKey }),
+    env: serverEnvironment({ port, host, dataDir, accessKey, mocksDir }),
   });
   const capture = (chunk) => {
     log.write(chunk);

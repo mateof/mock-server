@@ -911,7 +911,9 @@
     "intro": "Este Mock Server só deixa administralo desde outros equipos coa súa clave de acceso. Os mocks seguen abertos sen ela.",
     "keyLabel": "Clave de acceso",
     "submit": "Entrar",
-    "wrong": "Esa clave non é a deste servidor."
+    "wrong": "Esa clave non é a deste servidor.",
+    "tooMany": "Demasiados intentos cunha clave equivocada desde este enderezo. Volve probar en {{minutes}} min.",
+    "logout": "Saír"
   },
   "contracts": {
     "title": "Contratos OpenAPI",

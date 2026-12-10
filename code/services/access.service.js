@@ -76,7 +76,7 @@ function esAdministracion(router, req) {
 
 function rechazar(req, res) {
     if (req.method === 'GET' && req.accepts(['json', 'html']) === 'html') {
-        res.status(401).render('access', { layout: false, siguiente: req.originalUrl, error: false });
+        res.status(401).render('access', { layout: false, siguiente: req.originalUrl, error: false, bloqueado: 0 });
         return;
     }
     res.status(401)
@@ -84,9 +84,46 @@ function rechazar(req, res) {
         .json({ error: 'This server only lets other machines in with its access key', code: 'access_key_required' });
 }
 
+function entroConClave(req) {
+    return Boolean(claveConfigurada()) && !esLocal(req) && cookieValida(req);
+}
+
+const MAX_FALLOS = 5;
+const VENTANA_FALLOS_MS = 15 * 60 * 1000;
+const fallos = new Map();
+
+function direccionDe(req) {
+    return (req.socket || req.connection || {}).remoteAddress || 'desconocida';
+}
+
+function limpiarFallos(ahora) {
+    for (const [direccion, registro] of fallos) {
+        if (ahora - registro.desde > VENTANA_FALLOS_MS) fallos.delete(direccion);
+    }
+}
+
+function bloqueado(req, ahora = Date.now()) {
+    limpiarFallos(ahora);
+    const registro = fallos.get(direccionDe(req));
+    if (!registro || registro.cuenta < MAX_FALLOS) return 0;
+    return Math.ceil((registro.desde + VENTANA_FALLOS_MS - ahora) / 1000);
+}
+
+function anotarFallo(req, ahora = Date.now()) {
+    const direccion = direccionDe(req);
+    const registro = fallos.get(direccion);
+    if (!registro || ahora - registro.desde > VENTANA_FALLOS_MS) fallos.set(direccion, { cuenta: 1, desde: ahora });
+    else registro.cuenta++;
+}
+
+function olvidarFallos(req) {
+    fallos.delete(direccionDe(req));
+}
+
 function guardia(panelRouter) {
     return function guardiaDeAcceso(req, res, next) {
         if (!claveConfigurada() || !esAdministracion(panelRouter, req)) return next();
+        res.locals.accesoConClave = entroConClave(req);
         if (permitido(req)) return next();
         if ((req.path === '/api/v1' || req.path.startsWith('/api/v1/')) && bearer(req)) return next();
         rechazar(req, res);
@@ -104,6 +141,11 @@ function opcionesCookie() {
 
 module.exports = {
     COOKIE,
+    MAX_FALLOS,
+    anotarFallo,
+    bloqueado,
+    entroConClave,
+    olvidarFallos,
     bearer,
     cookieValida,
     destinoSeguro,
