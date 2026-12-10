@@ -10,7 +10,7 @@ const tempDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mock-server-prefs-'
 
 describe('las preferencias de escritorio', () => {
   it('empiezan cerradas a la red, pidiendo clave si se abre, y en el puerto de siempre', () => {
-    assert.deepEqual(readPreferences(tempDir()), { exposed: false, requireKey: true, accessKey: null, port: 3880, openAtLogin: false, mocksDir: null });
+    assert.deepEqual(readPreferences(tempDir()), { exposed: false, requireKey: true, accessKey: null, port: 3880, openAtLogin: false, mocksDir: null, autoUpdate: true });
   });
 
   it('recuerdan lo elegido y conservan lo demás', () => {

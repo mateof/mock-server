@@ -255,6 +255,8 @@ Mock Server also ships as a desktop app for macOS, Windows and Linux. It is the 
 
 The installers are not signed. On macOS, the first time, open the app from System Settings, Privacy & Security, Open Anyway. On Windows, SmartScreen asks once: More info, Run anyway.
 
+**Updates install themselves.** The app checks GitHub for a newer release when it starts and every six hours (*Buscar actualizaciones automáticamente* in the tray turns that off), and *Buscar actualizaciones* checks right away. An update is downloaded, checked against the SHA-256 published with the release and, on macOS, against the app's identifier, version, processor and signature, then installed when you choose *Instalar … y reiniciar*. The new copy carries no quarantine flag, so macOS does not ask for permission again, and if anything goes wrong the previous version stays in place and says why. On Windows the installer runs silently for your user, without asking for administrator rights; on Linux the AppImage file is replaced. A copy that cannot update itself (run from the disk image, from the Downloads quarantine, or not installed) links to the release instead.
+
 What changes from Docker:
 
 - **Port 3880**, as in the image. If it is taken (for example by a Mock Server container), the app picks another one and says so. *Puerto: cambiar…* in the tray sets another one.

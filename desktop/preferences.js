@@ -5,7 +5,7 @@ const { LOCAL_HOST, NETWORK_HOST } = require('./network');
 
 const FILE = 'desktop.json';
 const DEFAULT_PORT = 3880;
-const DEFAULTS = { exposed: false, requireKey: true, accessKey: null, port: DEFAULT_PORT, openAtLogin: false, mocksDir: null };
+const DEFAULTS = { exposed: false, requireKey: true, accessKey: null, port: DEFAULT_PORT, openAtLogin: false, mocksDir: null, autoUpdate: true };
 
 function readPreferences(dir) {
   try {
