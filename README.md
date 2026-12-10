@@ -100,6 +100,7 @@ A powerful HTTP mocking and proxying application built with Express.js and Node.
   - See [Scripting Documentation](docs/proxy-scripting.md) for details
 
 - **Stateful Scenarios** - Answer differently depending on how many times a route was called
+- **Import Traffic** - Turn a HAR from DevTools, a Postman collection with examples or a curl command into mock routes. See [Importing traffic](docs/traffic-import.md)
 - **Callbacks** - After answering, a route calls a URL on its own (a payment confirmation, a job finished), with the request and the answer available in templates. See [Callbacks](docs/callbacks.md)
 - **OpenAPI Contracts** - Check traffic against the API's contract: flag what breaks it, or answer the `400` the real API would give. Can be switched off per contract, per route or per request. See [Contracts](docs/contracts.md)
 - **Sessions** - Tests running in parallel each get their own scenario counters, active routes and stored data, with an `X-Mock-Session` header. See [Sessions](docs/sessions.md)

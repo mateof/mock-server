@@ -29,6 +29,9 @@
             <button type="button" class="dropdown-item-modern" onclick="openImportModal(); closeToolsDropdown();">
               <i class="fa fa-upload"></i> <%= __('routes.importOpenApi') %>
             </button>
+            <button type="button" class="dropdown-item-modern" onclick="TrafficImport.abrir(); closeToolsDropdown();">
+              <i class="fa fa-file-code-o"></i> <%= __('trafficImport.title') %>
+            </button>
             <button type="button" class="dropdown-item-modern" onclick="ContractsModule.abrir(); closeToolsDropdown();">
               <i class="fa fa-check-square-o"></i> <%= __('contracts.title') %>
             </button>
@@ -318,10 +321,12 @@
 <%- include('modals/ws-tester') %>
 <%- include('modals/logs') %>
 <%- include('modals/contracts') %>
+<%- include('modals/import-traffic') %>
 
 <script src="/js/logs.js"></script>
 <script src="/js/contracts.js"></script>
 <script src="/js/callbacks-editor.js"></script>
+<script src="/js/traffic-import.js"></script>
 <script src="/js/socket.io.js"></script>
 
 <script>

@@ -368,6 +368,25 @@ function buildServer() {
         search: z.string().optional()
     };
 
+    server.registerTool('import_traffic', {
+        title: 'Turn recorded traffic into mocks',
+        description: "Creates mock routes from a HAR file exported from browser DevTools (or Charles, Proxyman...), a Postman collection v2.x with saved examples, or a curl command. HAR keeps the latest answer per method and path and skips static files; host and path_prefix narrow it down. Postman uses each request's saved example and turns :id or {{id}} segments into regex routes. curl gives the skeleton of a route; pass the answer in response. Run it first with dry_run to see what it would create.",
+        inputSchema: {
+            content: z.string().describe('HAR or Postman JSON as text, or the curl command'),
+            format: z.enum(['auto', 'har', 'postman', 'curl']).optional(),
+            mode: z.enum(['update', 'skip']).optional().describe("Existing route for the same method and path: 'update' (default) or 'skip'"),
+            activate: z.boolean().optional().describe('Default true'),
+            tag: z.string().optional(),
+            host: z.string().optional(),
+            path_prefix: z.string().optional(),
+            exclude_static: z.boolean().optional(),
+            include_without_examples: z.boolean().optional(),
+            response: z.string().optional().describe('curl only: the body to answer'),
+            status: z.number().optional().describe('curl only'),
+            dry_run: z.boolean().optional()
+        }
+    }, async (args) => run('import_traffic', async () => ok(await control.importTraffic(args, MCP))));
+
     server.registerTool('set_route_callbacks', {
         title: 'Make a route call back',
         description: "Requests a route makes on its own after answering, as a payment provider calls back to confirm a payment or a job queue reports it finished. Each callback has a url, method, headers, body, delay_ms, retries and an optional 'when' criteria. url, header values and body accept placeholders: the request as {{body.x}}, {{query.x}}, {{params.x}}, {{headers.x}}, the answer sent as {{response.status}} and {{response.body.x}}, plus generators like {{uuid()}}, and ${VARIABLES} from the active environment (use one for the address of the app under test instead of hardcoding it). Network errors and 5xx are retried. Deliveries show in the log and in the trace of the request that caused them. An empty list removes them.",

@@ -1696,6 +1696,8 @@ function contratoDesdePanel(fn) {
 
 router.put('/routes/:id/callbacks', contratoDesdePanel((req) => control.setRouteCallbacks(req.params.id, req.body, PANEL)));
 
+router.post('/import/traffic', contratoDesdePanel((req) => control.importTraffic(req.body, PANEL)));
+
 router.get('/contracts', contratoDesdePanel(() => control.listContracts()));
 
 router.post('/contracts', contratoDesdePanel((req) => control.createContract(req.body, PANEL)));

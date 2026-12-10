@@ -2142,6 +2142,57 @@ paths:
                   key: { type: string }
                   deleted: { type: boolean }
 
+  /import/traffic:
+    post:
+      tags: [Routes]
+      summary: Turn recorded traffic into mocks
+      description: |
+        Takes a HAR file (DevTools, Charles, Proxyman...), a Postman collection v2.x or a curl command
+        and creates a mock route per method and path. HAR keeps the latest answer of each one and
+        skips static files unless told otherwise; Postman uses the saved examples (a 2xx one when there
+        is one) and turns `:id` and `{{id}}` segments into regex routes; curl gives the route skeleton,
+        with the answer in `response`. With `dry_run` nothing is saved.
+      operationId: importTraffic
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { description: 'The HAR or Postman JSON (as text or object), or the curl command' }
+                format: { type: string, enum: [auto, har, postman, curl], default: auto }
+                mode: { type: string, enum: [update, skip], default: update, description: What to do with a route that already answers that method and path }
+                activate: { type: boolean, default: true }
+                tag: { type: string, description: 'Tag for the new routes. Default imported-<format>; empty for none' }
+                host: { type: string, description: 'HAR only: keep requests to this host' }
+                path_prefix: { type: string, description: 'HAR only: keep paths that start with this' }
+                exclude_static: { type: boolean, default: true, description: 'HAR only: skip scripts, styles, images and fonts' }
+                include_without_examples: { type: boolean, default: false, description: 'Postman only: also requests without a saved example, answering {}' }
+                response: { description: 'curl only: the body the new route answers' }
+                status: { type: integer, description: 'curl only: its status code' }
+                dry_run: { type: boolean, default: false }
+      responses:
+        '200':
+          description: What was imported, updated or skipped, and why
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  format: { type: string }
+                  dry_run: { type: boolean }
+                  examined: { type: integer }
+                  created: { type: integer }
+                  updated: { type: integer }
+                  skipped: { type: integer }
+                  would_import: { type: integer }
+                  results:
+                    type: array
+                    items: { type: object, additionalProperties: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
   /callbacks:
     get:
       tags: [Testing]

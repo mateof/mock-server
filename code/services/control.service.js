@@ -31,6 +31,7 @@ const scenarioService = require('./scenario.service');
 const sessionService = require('./session.service');
 const contractService = require('./contract.service');
 const callbackService = require('./callback.service');
+const trafficImport = require('./traffic-import.service');
 const environmentService = require('./environment.service');
 const websocketService = require('./websocket.service');
 const versionService = require('./version.service');
@@ -814,6 +815,23 @@ async function setWebsocketMessages(id, { messages }, { source } = {}) {
 
     anotar(source, `${messages.length} WebSocket message(s) on route ${id}`);
     return { updated: true, route: toRouteView(await routesService.getRoute(id), { detailed: true }) };
+}
+
+async function importTraffic(args = {}, { source } = {}) {
+    const { content, ...options } = args;
+    if (content === undefined || content === null || content === '') throw invalid('content is required: a HAR file, a Postman collection or a curl command');
+    if (options.mode !== undefined && !['update', 'skip'].includes(options.mode)) throw invalid("mode must be 'update' or 'skip'");
+    let resumen;
+    try {
+        resumen = await trafficImport.importTraffic(content, options);
+    } catch (e) {
+        if (e instanceof trafficImport.TrafficImportError) throw invalid(e.message);
+        throw e;
+    }
+    if (!resumen.dry_run) {
+        anotar(source, `${resumen.format} import: ${resumen.created} created, ${resumen.updated} updated, ${resumen.skipped} skipped`);
+    }
+    return resumen;
 }
 
 async function setRouteCallbacks(id, { callbacks }, { source } = {}) {
@@ -1645,6 +1663,7 @@ module.exports = {
     setRouteSequence,
     resetRouteSequence,
     listScenarios,
+    importTraffic,
     setRouteCallbacks,
     listCallbacks,
     cancelCallbacks,
