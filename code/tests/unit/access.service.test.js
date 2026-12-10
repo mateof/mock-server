@@ -19,6 +19,7 @@ function panel() {
 function ejecutarGuardia(req) {
     const resultado = { siguiente: false, estado: null, vista: null, json: null };
     const res = {
+        locals: {},
         status(codigo) { resultado.estado = codigo; return this; },
         set() { return this; },
         json(cuerpo) { resultado.json = cuerpo; return this; },
@@ -157,6 +158,34 @@ describe('access.service', () => {
             expect(access.destinoSeguro('//otro.example')).toBe('/');
             expect(access.destinoSeguro('/\\otro.example')).toBe('/');
             expect(access.destinoSeguro(undefined)).toBe('/');
+        });
+    });
+
+    describe('intentos fallidos', () => {
+        beforeEach(() => { process.env.MOCK_SERVER_ACCESS_KEY = CLAVE; });
+
+        test('tras cinco claves equivocadas desde una dirección, la bloquea un rato aunque la siguiente sea buena', () => {
+            const req = peticion({ direccion: '192.168.1.77' });
+            const inicio = Date.now();
+            for (let i = 0; i < access.MAX_FALLOS; i++) access.anotarFallo(req, inicio);
+            expect(access.bloqueado(req, inicio + 1000)).toBeGreaterThan(0);
+            expect(access.bloqueado(peticion({ direccion: '192.168.1.78' }), inicio + 1000)).toBe(0);
+            expect(access.bloqueado(req, inicio + 16 * 60 * 1000)).toBe(0);
+        });
+
+        test('una entrada buena borra los fallos anteriores', () => {
+            const req = peticion({ direccion: '192.168.1.79' });
+            for (let i = 0; i < access.MAX_FALLOS - 1; i++) access.anotarFallo(req);
+            access.olvidarFallos(req);
+            access.anotarFallo(req);
+            expect(access.bloqueado(req)).toBe(0);
+        });
+
+        test('el botón de salir solo aparece a quien entró con la clave desde otro equipo', () => {
+            const conCookie = peticion({ cookies: { [access.COOKIE]: access.valorCookie() } });
+            expect(access.entroConClave(conCookie)).toBe(true);
+            expect(access.entroConClave(peticion({ direccion: '127.0.0.1', cookies: { [access.COOKIE]: access.valorCookie() } }))).toBe(false);
+            expect(access.entroConClave(peticion())).toBe(false);
         });
     });
 });

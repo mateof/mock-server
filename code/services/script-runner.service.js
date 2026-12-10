@@ -16,314 +16,110 @@
  */
 
 const vm = require('vm');
+const sandbox = require('./sandbox.service');
+const { msPrelude } = require('./script-prelude');
+const sessionService = require('./session.service');
+const traceContext = require('./trace-context');
 
-// Tiempo máximo de ejecución de un script
 const SCRIPT_TIMEOUT_MS = 1000;
-
-// Longitud máxima de un script
 const MAX_SCRIPT_LENGTH = 20000;
+const PRELUDE = sandbox.preludeSource(msPrelude);
 
-// Patrones no permitidos. Derivados de criteria-evaluator.service.js, con dos
-// diferencias deliberadas: aquí no se bloquea `exec` (rompería
-// regex.exec(), y child_process sigue bloqueado aparte) y sí se bloquea
-// `Buffer`, que expone memoria sin inicializar con allocUnsafe.
-const DANGEROUS_PATTERNS = [
-    { pattern: /require\s*\(/i, name: 'require()' },
-    { pattern: /\bimport\s*[({'"`]/i, name: 'import' },
-    { pattern: /eval\s*\(/i, name: 'eval()' },
-    { pattern: /\bFunction\s*\(/i, name: 'Function()' },
-    { pattern: /process\s*\./i, name: 'process' },
-    { pattern: /global(This)?\s*\./i, name: 'global' },
-    { pattern: /\bthis\s*\./, name: 'this' },
-    { pattern: /constructor/i, name: 'constructor' },
-    { pattern: /__proto__/i, name: '__proto__' },
-    { pattern: /prototype/i, name: 'prototype' },
-    { pattern: /Reflect\s*\./i, name: 'Reflect' },
-    { pattern: /\bProxy\s*\(/i, name: 'Proxy()' },
-    { pattern: /\bBuffer\b/i, name: 'Buffer' },
-    { pattern: /\bchild_process\b/i, name: 'child_process' },
-    { pattern: /\bspawn\s*\(/i, name: 'spawn()' },
-    { pattern: /\bfs\s*\./i, name: 'fs' },
-];
-
-// Marca interna para distinguir el cortocircuito de un error real
-const SHORT_CIRCUIT = Symbol('shortCircuit');
-
-/**
- * Valida un script sin ejecutarlo (sintaxis + patrones prohibidos)
- */
 function validateScript(script) {
     if (script === null || script === undefined || script === '') {
         return { valid: true, empty: true };
     }
-
     if (typeof script !== 'string') {
         return { valid: false, error: 'El script debe ser texto' };
     }
-
     const trimmed = script.trim();
     if (trimmed.length === 0) {
         return { valid: true, empty: true };
     }
-
     if (trimmed.length > MAX_SCRIPT_LENGTH) {
         return { valid: false, error: `El script excede el límite de ${MAX_SCRIPT_LENGTH} caracteres` };
     }
-
-    for (const { pattern, name } of DANGEROUS_PATTERNS) {
-        if (pattern.test(trimmed)) {
-            return { valid: false, error: `El script usa "${name}", que no está permitido` };
-        }
-    }
-
     try {
         new vm.Script(trimmed);
     } catch (e) {
         return { valid: false, error: `Error de sintaxis: ${e.message}` };
     }
-
     return { valid: true, empty: false };
 }
 
-// ===== API DE PARES CLAVE/VALOR (headers y query params) =====
+let environmentService = null;
 
-/**
- * Construye la API estilo Postman sobre un objeto plano.
- * Las cabeceras van en minúsculas porque HTTP no distingue mayúsculas y así
- * `remove('Authorization')` quita la que llegó como `authorization`.
- */
-function createKeyValueApi(store, { lowercase = false } = {}) {
-    const normalize = (key) => {
-        const k = String(key == null ? '' : key);
-        return lowercase ? k.toLowerCase() : k;
-    };
-
-    const api = {
-        get(key) {
-            const value = store[normalize(key)];
-            return value === undefined ? null : value;
-        },
-        has(key) {
-            return Object.prototype.hasOwnProperty.call(store, normalize(key));
-        },
-        set(key, value) {
-            store[normalize(key)] = value == null ? '' : String(value);
-            return api;
-        },
-        // Postman usa add/upsert con un objeto {key, value}
-        add(item, maybeValue) {
-            if (item && typeof item === 'object') {
-                return api.set(item.key, item.value);
-            }
-            return api.set(item, maybeValue);
-        },
-        upsert(item, maybeValue) {
-            return api.add(item, maybeValue);
-        },
-        remove(key) {
-            delete store[normalize(key)];
-            return api;
-        },
-        clear() {
-            Object.keys(store).forEach(k => delete store[k]);
-            return api;
-        },
-        all() {
-            return Object.keys(store).map(key => ({ key, value: store[key] }));
-        },
-        toObject() {
-            return { ...store };
-        },
-        each(fn) {
-            api.all().forEach(item => fn(item));
-            return api;
-        },
-        count() {
-            return Object.keys(store).length;
+function environment() {
+    if (!environmentService) {
+        try {
+            environmentService = require('./environment.service');
+        } catch (e) {
+            environmentService = { activo: () => ({ name: null, vars: {} }), fijar: async () => {} };
         }
-    };
-
-    return api;
+    }
+    return environmentService;
 }
 
-// ===== API DE CUERPO =====
-
-/**
- * Envuelve el cuerpo para que el script lo lea como texto o como JSON y pueda
- * sustituirlo. Se reserializa solo si el script lo tocó de verdad: si únicamente
- * lo leyó, el cuerpo original se reenvía byte a byte.
- */
-function createBodyApi(rawText) {
-    const state = {
-        text: rawText == null ? '' : String(rawText),
-        explicitlySet: false,
-        jsonCache: undefined,
-        jsonSnapshot: null,
-        parseError: null
-    };
-
-    const api = {
-        text() {
-            return state.explicitlySet || state.jsonCache === undefined
-                ? state.text
-                : JSON.stringify(state.jsonCache);
-        },
-        json() {
-            if (state.jsonCache === undefined) {
-                try {
-                    state.jsonCache = state.text === '' ? null : JSON.parse(state.text);
-                    state.jsonSnapshot = JSON.stringify(state.jsonCache);
-                } catch (e) {
-                    state.jsonCache = null;
-                    state.jsonSnapshot = 'null';
-                    state.parseError = e.message;
-                }
-            }
-            return state.jsonCache;
-        },
-        set(value) {
-            state.explicitlySet = true;
-            state.jsonCache = undefined;
-            state.jsonSnapshot = null;
-            if (value == null) {
-                state.text = '';
-            } else if (typeof value === 'string') {
-                state.text = value;
-            } else {
-                state.text = JSON.stringify(value);
-            }
-            return api;
-        },
-        isJson() {
-            api.json();
-            return state.parseError === null && state.jsonCache !== null;
-        }
-    };
-
-    // Devuelve el cuerpo final y si cambió respecto al original
-    api.__resolve = () => {
-        if (state.explicitlySet) {
-            return { changed: true, text: state.text };
-        }
-        // Mutación en el objeto devuelto por json(): se detecta comparando
-        if (state.jsonCache !== undefined) {
-            const now = JSON.stringify(state.jsonCache);
-            if (now !== state.jsonSnapshot) {
-                return { changed: true, text: now === undefined ? '' : now };
-            }
-        }
-        return { changed: false, text: state.text };
-    };
-
-    return api;
+function envSnapshot() {
+    const activo = environment().activo() || {};
+    return { name: activo.name || null, vars: { ...(activo.vars || {}) } };
 }
 
-// ===== CONSOLA =====
-
-/**
- * `ms.env` para los scripts: leer y fijar variables del entorno activo.
- *
- * `set` escribe de verdad, no solo para esta petición: es lo que permite que un
- * script guarde un token que acaba de obtener y que la siguiente ruta lo use.
- * Se pide el servicio aquí dentro y no arriba porque environment.service tira
- * de sqlite y este módulo lo cargan también las pruebas sin base de datos.
- */
-function createEnvApi() {
-    let servicio = null;
-    const cargar = () => {
-        if (!servicio) {
-            try {
-                servicio = require('./environment.service');
-            } catch (e) {
-                servicio = { activo: () => ({ name: null, vars: {} }), fijar: async () => {} };
-            }
-        }
-        return servicio;
-    };
-
-    return {
-        get(clave) {
-            const vars = cargar().activo().vars || {};
-            return Object.prototype.hasOwnProperty.call(vars, clave) ? vars[clave] : null;
-        },
-        has(clave) {
-            return Object.prototype.hasOwnProperty.call(cargar().activo().vars || {}, clave);
-        },
-        set(clave, valor) {
-            // No se espera al disco: el script sigue, y la caché ya tiene el
-            // valor nuevo, que es lo que verá quien lo lea a continuación
-            cargar().fijar(clave, valor).catch(e =>
-                console.error(`[ENV] No se pudo guardar ${clave}: ${e.message}`));
-            return valor;
-        },
-        name() {
-            return cargar().activo().name;
-        },
-        all() {
-            return { ...(cargar().activo().vars || {}) };
-        }
-    };
-}
-
-function createConsole(logs) {
-    const push = (level) => (...args) => {
-        const message = args.map(a => {
-            if (typeof a === 'string') return a;
-            try {
-                return JSON.stringify(a);
-            } catch (e) {
-                return String(a);
-            }
-        }).join(' ');
-        // Un script en bucle no debe poder llenar la memoria del proceso
-        if (logs.length < 100) {
-            logs.push({ level, message: message.substring(0, 2000) });
-        }
-    };
-    return { log: push('log'), info: push('info'), warn: push('warn'), error: push('error'), debug: push('log') };
-}
-
-/**
- * Ejecuta un script en el sandbox y normaliza el resultado
- */
-function runInSandbox(script, sandbox, logs) {
-    try {
-        vm.runInContext(script, vm.createContext(sandbox), {
-            timeout: SCRIPT_TIMEOUT_MS,
-            displayErrors: false
-        });
-        return { success: true, logs };
-    } catch (error) {
-        if (error && error[SHORT_CIRCUIT]) {
-            return { success: true, logs, shortCircuit: error.payload };
-        }
-        const message = error && error.message ? error.message : 'Error desconocido';
-        return { success: false, error: message, logs };
+function applyEnvSets(sets) {
+    for (const { key, value } of sets || []) {
+        environment().fijar(key, value).catch(e =>
+            console.error(`[ENV] No se pudo guardar ${key}: ${e.message}`));
     }
 }
 
-/**
- * Construye ms.respond / respond, que cortan la ejecución lanzando una marca
- */
-function createResponder() {
-    return function respond(code, body, headers) {
-        const error = new Error('__short_circuit__');
-        error[SHORT_CIRCUIT] = true;
-        error.payload = {
-            code: Number(code) || 200,
-            body: body === undefined ? null : body,
-            headers: headers && typeof headers === 'object' ? headers : {}
-        };
-        throw error;
-    };
+function syncVars(target, source) {
+    if (!target || !source) return;
+    for (const key of Object.keys(target)) {
+        if (!Object.prototype.hasOwnProperty.call(source, key)) delete target[key];
+    }
+    Object.assign(target, source);
 }
 
-/**
- * Ejecuta el script de pre-request.
- *
- * ctx: { method, path, query, headers, bodyText, vars }
- * Devuelve { success, error, logs, shortCircuit?, result }
- */
+function sessionFor(ctx) {
+    return sessionService.normalize(ctx.session || traceContext.session());
+}
+
+function saveStore(session, before, after) {
+    if (!after) return null;
+    if (JSON.stringify(after) === before) return null;
+    try {
+        sessionService.replaceStore(session, after);
+        return null;
+    } catch (e) {
+        return e.message;
+    }
+}
+
+function execute(script, input) {
+    const before = JSON.stringify(input.store);
+    const run = sandbox.evaluate({
+        setup: PRELUDE,
+        code: script,
+        collect: 'JSON.stringify(globalThis.__msCollect())',
+        input,
+        timeoutMs: SCRIPT_TIMEOUT_MS
+    });
+    const state = run.collected ? JSON.parse(run.collected) : null;
+    if (state) applyEnvSets(state.envSets);
+    const completed = run.ok || Boolean(state && state.shortCircuit);
+    const storeError = state && completed ? saveStore(input.session, before, state.store) : null;
+    if (storeError) {
+        return { success: false, error: storeError, logs: state.logs };
+    }
+    if (state && state.shortCircuit) {
+        return { success: true, logs: state.logs, shortCircuit: state.shortCircuit, state };
+    }
+    if (!run.ok) {
+        return { success: false, error: run.error, logs: state ? state.logs : [] };
+    }
+    return { success: true, logs: state.logs, state };
+}
+
 function runRequestScript(script, ctx) {
     const validation = validateScript(script);
     if (!validation.valid) {
@@ -333,68 +129,26 @@ function runRequestScript(script, ctx) {
         return { success: true, logs: [], result: null };
     }
 
-    const headers = { ...(ctx.headers || {}) };
-    const query = { ...(ctx.query || {}) };
-    const vars = ctx.vars || {};
-    const logs = [];
-    const bodyApi = createBodyApi(ctx.bodyText);
-
-    const state = {
-        method: (ctx.method || 'GET').toUpperCase(),
-        path: ctx.path || '/'
-    };
-
-    const consoleApi = createConsole(logs);
-    const respond = createResponder();
-
-    const ms = {
-        request: {
-            get method() { return state.method; },
-            set method(v) { state.method = String(v || '').toUpperCase(); },
-            get path() { return state.path; },
-            set path(v) { state.path = String(v == null ? '' : v); },
-            url: {
-                get path() { return state.path; },
-                set path(v) { state.path = String(v == null ? '' : v); },
-                query: createKeyValueApi(query)
-            },
-            headers: createKeyValueApi(headers, { lowercase: true }),
-            body: bodyApi
-        },
-        variables: createKeyValueApi(vars),
-        env: createEnvApi(),
-        respond,
-        console: consoleApi
-    };
-
-    const sandbox = { ms, console: consoleApi, respond, atob, btoa };
-
-    const outcome = runInSandbox(script, sandbox, logs);
+    const outcome = execute(script, {
+        mode: 'request',
+        session: sessionFor(ctx),
+        store: sessionService.storeOf(sessionFor(ctx)),
+        method: ctx.method,
+        path: ctx.path,
+        query: ctx.query || {},
+        headers: ctx.headers || {},
+        bodyText: ctx.bodyText == null ? '' : String(ctx.bodyText),
+        vars: ctx.vars || {},
+        env: envSnapshot()
+    });
+    if (outcome.state) syncVars(ctx.vars, outcome.state.vars);
     if (!outcome.success) return outcome;
-    if (outcome.shortCircuit) return outcome;
+    if (outcome.shortCircuit) return { success: true, logs: outcome.logs, shortCircuit: outcome.shortCircuit };
 
-    const body = bodyApi.__resolve();
-
-    return {
-        success: true,
-        logs,
-        result: {
-            method: state.method,
-            path: state.path,
-            query,
-            headers,
-            body,
-            vars
-        }
-    };
+    const { method, path, query, headers, body, vars } = outcome.state;
+    return { success: true, logs: outcome.logs, result: { method, path, query, headers, body, vars: ctx.vars || vars } };
 }
 
-/**
- * Ejecuta el script de post-response.
- *
- * ctx: { status, headers, bodyText, request, vars }
- * Devuelve { success, error, logs, result }
- */
 function runResponseScript(script, ctx) {
     const validation = validateScript(script);
     if (!validation.valid) {
@@ -404,65 +158,29 @@ function runResponseScript(script, ctx) {
         return { success: true, logs: [], result: null };
     }
 
-    const headers = { ...(ctx.headers || {}) };
-    const vars = ctx.vars || {};
-    const logs = [];
-    const bodyApi = createBodyApi(ctx.bodyText);
-    const state = { code: Number(ctx.status) || 200 };
-
-    const consoleApi = createConsole(logs);
-    const requestCtx = ctx.request || {};
-    const peticionBody = createBodyApi(requestCtx.bodyText);
-
-    const ms = {
-        response: {
-            get code() { return state.code; },
-            set code(v) { state.code = Number(v) || state.code; },
-            get status() { return state.code; },
-            set status(v) { state.code = Number(v) || state.code; },
-            headers: createKeyValueApi(headers, { lowercase: true }),
-            json: () => bodyApi.json(),
-            text: () => bodyApi.text(),
-            setBody: (v) => bodyApi.set(v),
-            body: bodyApi
-        },
-        // La petición ya se envió: aquí es de solo lectura
+    const request = ctx.request || {};
+    const outcome = execute(script, {
+        mode: 'response',
+        session: sessionFor(ctx),
+        store: sessionService.storeOf(sessionFor(ctx)),
+        status: ctx.status,
+        headers: ctx.headers || {},
+        bodyText: ctx.bodyText == null ? '' : String(ctx.bodyText),
         request: {
-            method: requestCtx.method || 'GET',
-            path: requestCtx.path || '/',
-            headers: createKeyValueApi({ ...(requestCtx.headers || {}) }, { lowercase: true }),
-            url: {
-                path: requestCtx.path || '/',
-                query: createKeyValueApi({ ...(requestCtx.query || {}) })
-            },
-            // Solo lectura, y por eso son funciones sueltas y no un MsBody: con
-            // la API completa se podría escribir en un cuerpo que ya no va a
-            // ninguna parte, y el cambio se perdería sin decir nada
-            json: () => peticionBody.json(),
-            text: () => peticionBody.text()
+            method: request.method,
+            path: request.path,
+            headers: request.headers || {},
+            query: request.query || {},
+            bodyText: request.bodyText == null ? '' : String(request.bodyText)
         },
-        variables: createKeyValueApi(vars),
-        env: createEnvApi(),
-        console: consoleApi
-    };
-
-    const sandbox = { ms, console: consoleApi, atob, btoa };
-
-    const outcome = runInSandbox(script, sandbox, logs);
+        vars: ctx.vars || {},
+        env: envSnapshot()
+    });
+    if (outcome.state) syncVars(ctx.vars, outcome.state.vars);
     if (!outcome.success) return outcome;
 
-    const body = bodyApi.__resolve();
-
-    return {
-        success: true,
-        logs,
-        result: {
-            status: state.code,
-            headers,
-            body,
-            vars
-        }
-    };
+    const { status, headers, body, vars } = outcome.state;
+    return { success: true, logs: outcome.logs, result: { status, headers, body, vars: ctx.vars || vars } };
 }
 
 /**
@@ -532,6 +250,9 @@ function getApiReference() {
         ],
         shared: [
             { call: 'ms.variables.set(k, v) / .get(k)', key: 'apiVariables' },
+            { call: 'ms.store.set(k, v) / .get(k)', key: 'apiStore' },
+            { call: "ms.store.collection('orders').insert(obj)", key: 'apiStoreCollection' },
+            { call: 'ms.session', key: 'apiSession' },
             { call: 'console.log(...)', key: 'apiConsole' },
             { call: 'atob() / btoa()', key: 'apiBase64' }
         ]
@@ -650,6 +371,45 @@ interface MsEnv {
     all(): { [key: string]: string };
 }
 
+/** Una colección guardada en el almacén: los elementos llevan un id */
+interface MsCollection {
+    /** Todos los elementos */
+    list(): any[];
+    /** El elemento con ese id, o null */
+    get(id: string | number): any | null;
+    /** Los elementos que cumplen la condición */
+    find(predicate: (item: any) => boolean): any[];
+    /** Número de elementos */
+    count(): number;
+    /** Añade un elemento. Sin id, se le da el siguiente número. Devuelve el elemento guardado */
+    insert(item: any): any;
+    /** Mezcla los campos en el elemento. Devuelve el resultado, o null si no existe */
+    update(id: string | number, patch: any): any | null;
+    /** Sustituye el elemento conservando su id. Devuelve el resultado, o null si no existe */
+    replace(id: string | number, item: any): any | null;
+    /** Borra el elemento. true si existía */
+    remove(id: string | number): boolean;
+    /** Vacía la colección */
+    clear(): void;
+}
+
+/** Almacén que dura entre peticiones, uno por sesión (cabecera X-Mock-Session) */
+interface MsStore {
+    /** Valor guardado, o null */
+    get(key: string): any;
+    /** Guarda un valor (cualquier cosa que se pueda pasar a JSON) */
+    set(key: string, value: any): any;
+    has(key: string): boolean;
+    /** Borra el valor. true si existía */
+    remove(key: string): boolean;
+    keys(): string[];
+    all(): { [key: string]: any };
+    /** Vacía los valores y las colecciones de la sesión */
+    clear(): void;
+    /** Colección con nombre, para montar un CRUD */
+    collection(name: string): MsCollection;
+}
+
 interface Ms {
     /** La petición. En el script de respuesta es de solo lectura */
     request: MsRequest;
@@ -659,6 +419,10 @@ interface Ms {
     variables: MsKeyValueList;
     /** Variables del entorno activo */
     env: MsEnv;
+    /** Almacén de la sesión: sobrevive entre peticiones */
+    store: MsStore;
+    /** Sesión de la petición (cabecera X-Mock-Session), o 'default' */
+    session: string;
     /** Escribe en la consola del panel */
     console: MsConsole;
     /**

@@ -29,6 +29,12 @@
             <button type="button" class="dropdown-item-modern" onclick="openImportModal(); closeToolsDropdown();">
               <i class="fa fa-upload"></i> <%= __('routes.importOpenApi') %>
             </button>
+            <button type="button" class="dropdown-item-modern" onclick="TrafficImport.abrir(); closeToolsDropdown();">
+              <i class="fa fa-file-code-o"></i> <%= __('trafficImport.title') %>
+            </button>
+            <button type="button" class="dropdown-item-modern" onclick="ContractsModule.abrir(); closeToolsDropdown();">
+              <i class="fa fa-check-square-o"></i> <%= __('contracts.title') %>
+            </button>
             <button type="button" class="dropdown-item-modern" onclick="openExportImportModal(); closeToolsDropdown();">
               <i class="fa fa-exchange"></i> <%= __('exportImport.title') %>
             </button>
@@ -36,6 +42,9 @@
             <div class="dropdown-group-label"><%= __('routes.groupConnections') %></div>
             <button type="button" class="dropdown-item-modern" onclick="openWSClientsModal(); closeToolsDropdown();">
               <i class="fa fa-plug"></i> <%= __('ws.clientsTitle') %> <span class="ws-clients-badge" id="wsClientsBadge" style="display: none;">0</span>
+            </button>
+            <button type="button" class="dropdown-item-modern" onclick="HttpsModule.abrir(); closeToolsDropdown();">
+              <i class="fa fa-lock"></i> <%= __('https.title') %>
             </button>
             <button type="button" class="dropdown-item-modern" onclick="openMcpModal(); closeToolsDropdown();">
               <i class="fa fa-magic"></i> <%= __('mcp.title') %>
@@ -314,8 +323,15 @@
 <%- include('modals/ws-clients') %>
 <%- include('modals/ws-tester') %>
 <%- include('modals/logs') %>
+<%- include('modals/contracts') %>
+<%- include('modals/import-traffic') %>
+<%- include('modals/https') %>
 
 <script src="/js/logs.js"></script>
+<script src="/js/contracts.js"></script>
+<script src="/js/callbacks-editor.js"></script>
+<script src="/js/traffic-import.js"></script>
+<script src="/js/https.js"></script>
 <script src="/js/socket.io.js"></script>
 
 <script>
@@ -6517,6 +6533,8 @@
     document.getElementById("destinoProxy").value = '';
     document.getElementById("tiporespuesta").value = 'json';
     document.getElementById("esperaActiva").checked = false;
+    document.getElementById("waitTimeoutMs").value = '0';
+    document.getElementById("contractValidation").value = 'inherit';
     document.getElementById("rutaActiva").checked = true;
     document.getElementById("isRegex").checked = false;
     document.getElementById("regexTestUrl").value = '';
@@ -6550,10 +6568,28 @@
     document.getElementById("sseLoop").checked = false;
     sequenceRouteId = null;
     clearSequence();
+    CallbacksEditor.limpiar();
+    document.getElementById('routeSourceFile').style.display = 'none';
     updateFaultsFields();
     updateTemplatingFields();
     clearFallbacks();
     ProxyTransform.clearAll();
+  }
+
+  async function cargarHijosDeRuta(id, modo) {
+    const boton = document.getElementById('botoneditar');
+    boton.disabled = true;
+    try {
+      const respuesta = await fetch(`/api/routes/${id}`);
+      if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+      const completa = await respuesta.json();
+      if (sequenceRouteId !== id) return;
+      setSequence(completa.sequence, modo);
+      CallbacksEditor.fijar(completa.callbacks);
+      boton.disabled = false;
+    } catch (e) {
+      showToast(t('errors.loadingRoute') + ': ' + e.message, 'error');
+    }
   }
 
   function valuesForModal(obj) {
@@ -6581,11 +6617,17 @@
     document.getElementById("mockScript").value = obj.mock_script || '';
     document.getElementById("sseLoop").checked = obj.sse_loop === 1;
     sequenceRouteId = obj.id;
-    setSequence(obj.sequence, obj.sequence_mode);
+    document.getElementById('routeSourceFileName').textContent = obj.source_file || '';
+    document.getElementById('routeSourceFile').style.display = obj.source_file ? '' : 'none';
+    setSequence([], obj.sequence_mode);
+    CallbacksEditor.limpiar();
+    cargarHijosDeRuta(obj.id, obj.sequence_mode);
     updateFaultsFields();
     updateTemplatingFields();
     document.getElementById("tiporespuesta").value = obj.tiporespuesta;
     document.getElementById("esperaActiva").checked = obj.esperaActiva ?? false;
+    document.getElementById("waitTimeoutMs").value = obj.wait_timeout_ms || 0;
+    document.getElementById("contractValidation").value = obj.contract_validation === 'off' ? 'off' : 'inherit';
     document.getElementById("rutaActiva").checked = obj.activo !== 0;
     document.getElementById("isRegex").checked = obj.isRegex === 1;
     updateCodeDescription();
@@ -6649,6 +6691,8 @@
     formData.append('respuesta', respuesta);
     formData.append('tiporespuesta', tiporespuesta);
     formData.append('esperaActiva', esperaActiva);
+    formData.append('waitTimeoutMs', document.getElementById("waitTimeoutMs").value || 0);
+    formData.append('contractValidation', document.getElementById("contractValidation").value);
     formData.append('activo', activo);
     formData.append('isRegex', isRegex);
     if (customHeaders) {
@@ -6709,6 +6753,9 @@
       // Guardar el escenario, si lo hay
       if (result.id && getSequence().length > 0) {
         await saveSequenceFor(result.id);
+      }
+      if (result.id && CallbacksEditor.obtener().length > 0) {
+        await CallbacksEditor.guardar(result.id);
       }
 
       // Guardar condiciones si hay alguna
@@ -6783,6 +6830,8 @@
     formData.append('respuesta', respuesta);
     formData.append('tiporespuesta', tiporespuesta);
     formData.append('esperaActiva', esperaActiva);
+    formData.append('waitTimeoutMs', document.getElementById("waitTimeoutMs").value || 0);
+    formData.append('contractValidation', document.getElementById("contractValidation").value);
     formData.append('activo', activo);
     formData.append('isRegex', isRegex);
     if (customHeaders) {
@@ -6844,6 +6893,7 @@
     if (response.status === 200) {
       // Siempre, también vacío: es como se quita un escenario que ya existía
       await saveSequenceFor(id);
+      await CallbacksEditor.guardar(id);
 
       // Guardar condiciones
       const conditions = getConditions();
@@ -7710,6 +7760,23 @@
       const data = await response.json();
 
       if (data.success) {
+        if (document.getElementById('importKeepContract').checked && importPreviewData.source) {
+          try {
+            const contrato = await fetch('/api/contracts', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                name: importPreviewData.specInfo && importPreviewData.specInfo.title,
+                content: importPreviewData.source,
+                base_path: '/' + document.getElementById('importBasePath').value.trim().replace(/^\/+/, ''),
+                mode: 'report'
+              })
+            });
+            if (!contrato.ok) throw new Error((await contrato.json()).error);
+          } catch (e) {
+            showToast(t('contracts.loadError') + ': ' + e.message, 'error');
+          }
+        }
         tabla.ajax.reload(null, false);
         $('#importOpenApiModal').modal('hide');
         showToast(`${t('import.successMessage')}: ${data.imported} ${t('import.importedCount')}` +

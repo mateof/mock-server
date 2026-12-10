@@ -64,6 +64,8 @@ const routeFields = {
     is_regex: z.boolean().optional().describe('Treat the path as a regular expression'),
     active: z.boolean().optional(),
     wait_mode: z.boolean().optional().describe('Active wait: holds the request until it is released from the panel'),
+    wait_timeout_ms: z.number().int().min(0).optional().describe('With active wait, release the request on its own after this many ms with the response it was going to send. 0 uses the server default (MOCK_SERVER_WAIT_TIMEOUT_MS), which is no limit unless set'),
+    contract_validation: z.enum(['inherit', 'off']).optional().describe("'off' exempts this route from contract validation, for trying things the API contract does not allow. 'inherit' (default) follows the contract's mode"),
     custom_headers: z.array(headerRuleSchema).optional().describe('RESPONSE headers'),
     // El id lo pone el registro, no quien llama: pedirlo obligaba al asistente a
     // inventarse uno que no casaba con nada, y el filtro del panel casa por id
@@ -304,6 +306,7 @@ function buildServer() {
             status: z.string().optional().describe('Exact code (404) or family (2xx) of the response given'),
             body_contains: z.string().optional().describe('Substring that must appear in the recorded request body'),
             since_ms: z.number().optional().describe('Epoch ms lower bound. Use it to check only what happened after a step'),
+            session: z.string().optional().describe('Only calls made with this X-Mock-Session header, so parallel tests each check their own'),
             times: z.number().optional().describe('Expect exactly this many calls'),
             at_least: z.number().optional(),
             at_most: z.number().optional()
@@ -348,9 +351,210 @@ function buildServer() {
 
     server.registerTool('reset_route_sequence', {
         title: 'Restart a scenario',
-        description: 'Puts the call counter back to zero so the scenario starts from its first step again. Without an id, every scenario is reset.',
-        inputSchema: { id: z.number().optional() }
+        description: 'Puts the call counter back to zero so the scenario starts from its first step again. Without an id, every scenario is reset. Counters are kept per session (X-Mock-Session header); without session, the reset applies to every session.',
+        inputSchema: {
+            id: z.number().optional(),
+            session: z.string().optional().describe('Reset only in this session')
+        }
     }, async (args) => run('reset_route_sequence', async () => ok(await control.resetRouteSequence(args, MCP))));
+
+    const routeSelector = {
+        ids: z.array(z.number()).optional(),
+        tag: z.string().optional().describe('Tag name or id'),
+        method: z.string().optional(),
+        path: z.string().optional().describe('Exact path'),
+        path_contains: z.string().optional(),
+        response_type: z.string().optional(),
+        search: z.string().optional()
+    };
+
+    server.registerTool('https_status', {
+        title: 'HTTPS and certificates',
+        description: 'Whether the HTTPS listener is on, its addresses, the local CA, the certificate (names, expiry, fingerprint) and warnings: no CA, no certificate, expiring, or an address of this machine the certificate does not cover. Mobile apps (iOS requires HTTPS) need this to reach the mocks.',
+        inputSchema: {}
+    }, async () => run('https_status', async () => ok(control.httpsStatus())));
+
+    server.registerTool('configure_https', {
+        title: 'Set up HTTPS',
+        description: "Manages HTTPS. action 'enable'/'disable' turns the listener on or off (port optional, 3443 by default); 'create_ca' makes the local CA devices trust once (replace to make a new one); 'issue' signs the server certificate with it, by default for localhost, this machine's name and all its network addresses (pass hosts to choose); 'delete_certificate' and 'delete_ca' remove them. To install a certificate of your own, or to download the CA for a phone, use the panel or the HTTP API.",
+        inputSchema: {
+            action: z.enum(['enable', 'disable', 'create_ca', 'issue', 'delete_certificate', 'delete_ca']),
+            port: z.number().optional(),
+            hosts: z.array(z.string()).optional(),
+            name: z.string().optional(),
+            replace: z.boolean().optional()
+        }
+    }, async (args) => run('configure_https', async () => {
+        if (args.action === 'enable' || args.action === 'disable') return ok(await control.configureHttps({ enabled: args.action === 'enable', port: args.port }, MCP));
+        if (args.action === 'create_ca') return ok(control.createHttpsCa(args, MCP));
+        if (args.action === 'issue') return ok(control.issueHttpsCertificate(args, MCP));
+        if (args.action === 'delete_ca') return ok(control.deleteHttpsCa(MCP));
+        return ok(control.deleteHttpsCertificate(MCP));
+    }));
+
+    server.registerTool('mocks_dir', {
+        title: 'Mocks folder',
+        description: "With MOCK_SERVER_MOCKS_DIR set, JSON/YAML files in that folder define routes (same fields as create_route plus sequence, callbacks and docs) and the folder is their source of truth: editing a file updates its routes, deleting it removes them. The server never writes to the folder, and routes made by hand are not touched. action 'status' reports files, routes and errors; 'sync' reads the folder now. To change one of those routes for good, edit its file, not the route.",
+        inputSchema: { action: z.enum(['status', 'sync']).optional() }
+    }, async ({ action }) => run('mocks_dir', async () => ok(action === 'sync' ? await control.syncMocksDir(MCP) : control.mocksDirStatus())));
+
+    server.registerTool('import_traffic', {
+        title: 'Turn recorded traffic into mocks',
+        description: "Creates mock routes from a HAR file exported from browser DevTools (or Charles, Proxyman...), a Postman collection v2.x with saved examples, or a curl command. HAR keeps the latest answer per method and path and skips static files; host and path_prefix narrow it down. Postman uses each request's saved example and turns :id or {{id}} segments into regex routes. curl gives the skeleton of a route; pass the answer in response. Run it first with dry_run to see what it would create.",
+        inputSchema: {
+            content: z.string().describe('HAR or Postman JSON as text, or the curl command'),
+            format: z.enum(['auto', 'har', 'postman', 'curl']).optional(),
+            mode: z.enum(['update', 'skip']).optional().describe("Existing route for the same method and path: 'update' (default) or 'skip'"),
+            activate: z.boolean().optional().describe('Default true'),
+            tag: z.string().optional(),
+            host: z.string().optional(),
+            path_prefix: z.string().optional(),
+            exclude_static: z.boolean().optional(),
+            include_without_examples: z.boolean().optional(),
+            response: z.string().optional().describe('curl only: the body to answer'),
+            status: z.number().optional().describe('curl only'),
+            dry_run: z.boolean().optional()
+        }
+    }, async (args) => run('import_traffic', async () => ok(await control.importTraffic(args, MCP))));
+
+    server.registerTool('set_route_callbacks', {
+        title: 'Make a route call back',
+        description: "Requests a route makes on its own after answering, as a payment provider calls back to confirm a payment or a job queue reports it finished. Each callback has a url, method, headers, body, delay_ms, retries and an optional 'when' criteria. url, header values and body accept placeholders: the request as {{body.x}}, {{query.x}}, {{params.x}}, {{headers.x}}, the answer sent as {{response.status}} and {{response.body.x}}, plus generators like {{uuid()}}, and ${VARIABLES} from the active environment (use one for the address of the app under test instead of hardcoding it). Network errors and 5xx are retried. Deliveries show in the log and in the trace of the request that caused them. An empty list removes them.",
+        inputSchema: {
+            id: z.number(),
+            callbacks: z.array(z.object({
+                name: z.string().optional(),
+                active: z.boolean().optional(),
+                method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
+                url: z.string(),
+                headers: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
+                body: z.string().optional(),
+                delay_ms: z.number().optional(),
+                timeout_ms: z.number().optional(),
+                retries: z.number().optional(),
+                retry_delay_ms: z.number().optional(),
+                when: z.string().optional().describe('Criteria expression, e.g. body.amount > 100')
+            }))
+        }
+    }, async ({ id, callbacks }) => run('set_route_callbacks', async () => ok(await control.setRouteCallbacks(id, { callbacks }, MCP))));
+
+    server.registerTool('list_callbacks', {
+        title: 'Callbacks pending and sent',
+        description: 'What callbacks are waiting for their delay, and how the recent ones went: target, status, attempts and the bodies sent and received. Use it to check that the app under test was called back as expected.',
+        inputSchema: { route_id: z.number().optional() }
+    }, async (args) => run('list_callbacks', async () => ok(control.listCallbacks(args))));
+
+    server.registerTool('cancel_callbacks', {
+        title: 'Cancel pending callbacks',
+        description: 'Stops callbacks that have not been sent yet. With an id only that one, without it all of them.',
+        inputSchema: { id: z.string().optional() }
+    }, async (args) => run('cancel_callbacks', async () => ok(control.cancelCallbacks(args, MCP))));
+
+    server.registerTool('list_contracts', {
+        title: 'List API contracts',
+        description: "OpenAPI documents the server checks traffic against. Each one has a mode: 'off', 'report' (violations are flagged in the trace, the log and the X-Mock-Contract header, but the answer goes out as usual) or 'enforce' (a request that breaks the contract gets a 400, like the real API). Responses are only ever flagged. Use this before switching a mock to something the API would reject.",
+        inputSchema: {}
+    }, async () => run('list_contracts', async () => ok(await control.listContracts())));
+
+    server.registerTool('add_contract', {
+        title: 'Add an API contract',
+        description: 'Stores an OpenAPI 3.0/3.1 or Swagger 2.0 document so requests to matching paths are checked against it. Give the document in content (JSON or YAML) or a url. base_path is the prefix of the paths, taken from servers[0].url when omitted.',
+        inputSchema: {
+            name: z.string().optional(),
+            content: z.string().optional(),
+            url: z.string().optional(),
+            mode: z.enum(['off', 'report', 'enforce']).optional().describe("Default 'report'"),
+            base_path: z.string().optional(),
+            validate_responses: z.boolean().optional().describe('Also flag responses that break the contract. Default true')
+        }
+    }, async (args) => run('add_contract', async () => ok(await control.createContract(args, MCP))));
+
+    server.registerTool('update_contract', {
+        title: 'Change an API contract',
+        description: "Switch a contract's mode (off to stop checking it, report to only flag, enforce to answer 400 like the real API), its prefix, whether responses are checked, or replace its document. To exempt a single route instead, set contract_validation 'off' on it with update_route; to exempt one request, send X-Mock-Contract: off.",
+        inputSchema: {
+            id: z.string(),
+            name: z.string().optional(),
+            mode: z.enum(['off', 'report', 'enforce']).optional(),
+            base_path: z.string().optional(),
+            validate_responses: z.boolean().optional(),
+            content: z.string().optional(),
+            url: z.string().optional()
+        }
+    }, async ({ id, ...rest }) => run('update_contract', async () => ok(await control.updateContract(id, rest, MCP))));
+
+    server.registerTool('delete_contract', {
+        title: 'Remove an API contract',
+        description: 'Stops checking traffic against this contract and forgets it.',
+        inputSchema: { id: z.string() }
+    }, async (args) => run('delete_contract', async () => ok(await control.deleteContract(args.id, MCP))));
+
+    server.registerTool('validate_against_contract', {
+        title: 'Check a request against the contracts',
+        description: 'Tells whether a request (and optionally a response) would satisfy the active contracts, without sending anything: which operation it matches and every violation, with where it is (body, query, header) and why. Use it before configuring a mock, to know whether the API itself would accept what you are about to simulate.',
+        inputSchema: {
+            method: z.string(),
+            path: z.string(),
+            headers: z.record(z.string()).optional(),
+            query: z.record(z.any()).optional(),
+            body: z.any().optional(),
+            status: z.number().optional().describe('Also check a response with this status'),
+            response: z.any().optional(),
+            response_content_type: z.string().optional()
+        }
+    }, async (args) => run('validate_against_contract', async () => ok(await control.validateAgainstContract(args))));
+
+    server.registerTool('list_sessions', {
+        title: 'List test sessions',
+        description: "Requests that carry an X-Mock-Session header get their own scenario counters, their own active routes and their own ms.store, so tests running in parallel against one server do not interfere. Requests without the header use the session 'default'. This lists the sessions seen recently; idle ones expire after an hour by default.",
+        inputSchema: {}
+    }, async () => run('list_sessions', async () => ok(control.listSessions())));
+
+    server.registerTool('get_session', {
+        title: 'Inspect a session',
+        description: 'Scenario counters, route overrides and the ms.store data of one session. Use it to see why a test session gets a different answer than another.',
+        inputSchema: { id: z.string().describe("Session id as sent in X-Mock-Session, or 'default'") }
+    }, async (args) => run('get_session', async () => ok(control.getSession(args))));
+
+    server.registerTool('reset_session', {
+        title: 'Start a session over',
+        description: 'Clears the counters, route overrides and store of one session, which is what a test does before it starts. Without an id, forgets every session and every store: a full reset of runtime state, routes untouched.',
+        inputSchema: { id: z.string().optional() }
+    }, async (args) => run('reset_session', async () => ok(args.id ? control.resetSession(args, MCP) : control.resetEverything(MCP))));
+
+    server.registerTool('set_session_routes_active', {
+        title: 'Turn routes on or off for one session',
+        description: "Like set_routes_active, but only requests carrying this X-Mock-Session see the change; everybody else keeps the routes as configured. With exclusive and active true, it also turns off, for this session only, the routes competing for the same request, which is how one test switches to the failure variant while another keeps the happy path. Pass clear: true to drop every override of the session.",
+        inputSchema: {
+            session: z.string(),
+            active: z.boolean().optional(),
+            exclusive: z.boolean().optional(),
+            clear: z.boolean().optional().describe('Drop the overrides instead of adding them'),
+            ...routeSelector
+        }
+    }, async (args) => run('set_session_routes_active', async () => {
+        if (args.clear) return ok(control.clearSessionRoutes(args, MCP));
+        return ok(await control.setSessionRoutesActive(args, MCP));
+    }));
+
+    server.registerTool('session_store', {
+        title: 'Read or seed a session store',
+        description: "ms.store is data that scripts keep between requests, one store per session: plain values (ms.store.get/set) and collections with ids (ms.store.collection('orders').insert/get/update/remove/list), which is how a stateful CRUD mock is built. Use action get to read it, replace to seed what a test starts from (collections as plain lists; items without id get the next number), set or delete for one value, and clear to empty it.",
+        inputSchema: {
+            session: z.string(),
+            action: z.enum(['get', 'replace', 'set', 'delete', 'clear']),
+            key: z.string().optional().describe('For set and delete'),
+            value: z.any().optional().describe('For set: any JSON value'),
+            values: z.record(z.any()).optional().describe('For replace'),
+            collections: z.record(z.array(z.record(z.any()))).optional().describe('For replace: name -> list of items')
+        }
+    }, async (args) => run('session_store', async () => {
+        if (args.action === 'get') return ok(control.getSessionStore(args));
+        if (args.action === 'replace') return ok(control.setSessionStore(args, MCP));
+        if (args.action === 'set') return ok(control.setSessionStoreValue(args, MCP));
+        if (args.action === 'delete') return ok(control.deleteSessionStoreValue(args, MCP));
+        return ok(control.clearSessionStore(args, MCP));
+    }));
 
     server.registerTool('set_route_faults', {
         title: 'Set latency and fault injection',
@@ -593,7 +797,8 @@ function buildServer() {
         url: z.string().optional().describe('Substring of the requested URL'),
         search: z.string().optional().describe('Free text over message, URL and details'),
         min_duration: z.number().optional().describe('Only entries slower than this, in ms'),
-        trace_id: z.string().optional().describe('Only entries of one request, as returned by X-Mock-Trace-Id')
+        trace_id: z.string().optional().describe('Only entries of one request, as returned by X-Mock-Trace-Id'),
+        session: z.string().optional().describe("Only the traffic of one X-Mock-Session. 'default' is the traffic sent without the header")
     };
 
     server.registerTool('query_logs', {

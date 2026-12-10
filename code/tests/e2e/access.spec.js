@@ -85,6 +85,15 @@ test.describe('clave de acceso para otros equipos', () => {
         expect(acceso.httpOnly).toBe(true);
         expect(acceso.sameSite).toBe('Strict');
         expect(acceso.value).not.toContain(CLAVE_DE_ACCESO);
+
+        await page.locator('form[action="/api/access/logout"] button').click();
+        await expect(page.locator('#access-key')).toBeVisible();
+    });
+
+    test('el propio equipo no ve el botón de salir, porque no entró con clave', async ({ page }) => {
+        await page.goto('/');
+        await expect(page.locator('#statusText')).toBeVisible();
+        await expect(page.locator('form[action="/api/access/logout"]')).toHaveCount(0);
     });
 
     test('otro equipo sin clave no abre el canal en vivo del panel', async ({ request }) => {

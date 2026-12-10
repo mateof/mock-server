@@ -1,12 +1,15 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { app, BrowserWindow, Menu, Tray, clipboard, dialog, nativeTheme, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, Tray, clipboard, dialog, nativeTheme, net, shell } = require('electron');
 const { applicationMenu, trayMenu } = require('./menus');
 const { NETWORK_HOST, choosePort, networkLink } = require('./network');
 const { ensureAccessKey, networkSettings, newAccessKey, preferredPort, readPreferences, writePreferences } = require('./preferences');
 const { runImport, startServer } = require('./server');
 const { stageDir } = require('./scripts/targets');
+const { askNumber } = require('./prompt');
+const loginItem = require('./login-item');
+const { createUpdater } = require('./update/service');
 
 const TRAY_ICON = path.join(__dirname, 'assets', 'tray.png');
 const DARK_BACKGROUND = '#12131c';
@@ -20,6 +23,26 @@ let tray = null;
 let quitting = false;
 let busy = false;
 let warnedAboutPort = false;
+let portFromPreferences = false;
+let httpsPort = null;
+let notifiedVersion = null;
+const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000;
+const updater = createUpdater({
+  app,
+  fetcher: (url, init) => net.fetch(url, init),
+  onChange: (state) => {
+    refreshTray();
+    if (state.phase === 'available' && state.available && notifiedVersion !== state.available.version && automaticCheck) {
+      notifiedVersion = state.available.version;
+      if (Notification.isSupported()) {
+        const aviso = new Notification({ title: 'Hay una versión nueva de Mock Server', body: `La ${state.available.version} está disponible. Actualízala desde la bandeja.` });
+        aviso.on('click', () => startUpdate());
+        aviso.show();
+      }
+    }
+  },
+});
+let automaticCheck = false;
 
 const userDir = () => app.getPath('userData');
 const dataDir = () => process.env.MOCK_SERVER_DESKTOP_DATA_DIR || path.join(userDir(), 'data');
@@ -38,9 +61,18 @@ async function launchServer() {
   if (current.exposed && current.requireKey) current = ensureAccessKey(userDir());
   const { host, accessKey } = networkSettings(current);
   const wanted = preferredPort(current);
-  const port = await choosePort(running?.port ?? wanted, host);
+  const port = await choosePort(running && !portFromPreferences ? running.port : wanted, host);
+  portFromPreferences = false;
   fs.mkdirSync(dataDir(), { recursive: true });
-  running = await startServer({ serverDir: serverDir(), dataDir: dataDir(), port, host, accessKey, logFile: logFile() });
+  running = await startServer({
+    serverDir: serverDir(),
+    dataDir: dataDir(),
+    port,
+    host,
+    accessKey,
+    mocksDir: current.mocksDir && fs.existsSync(current.mocksDir) ? current.mocksDir : null,
+    logFile: logFile(),
+  });
   running.child.on('exit', (code) => {
     if (quitting || busy) return;
     dialog.showErrorBox('El servidor de Mock Server se ha parado', `Código ${code}. Mira el registro en ${logFile()}`);
@@ -53,7 +85,7 @@ async function launchServer() {
       message: `El puerto ${wanted} está ocupado`,
       detail:
         `Mock Server escucha en el ${port}. Puede que otro Mock Server (por ejemplo el contenedor de Docker) ya esté usando el ${wanted}. ` +
-        `Los clientes que apunten a ${wanted} no llegarán a esta aplicación. El puerto se cambia en ${path.join(userDir(), 'desktop.json')}.`,
+        `Los clientes que apunten a ${wanted} no llegarán a esta aplicación. Puedes elegir otro en la bandeja, «Puerto: cambiar».`,
     });
   }
 }
@@ -68,6 +100,8 @@ async function restartServer(work = async () => {}) {
     busy = false;
   }
   mainWindow?.loadURL(running.url);
+  httpsPort = null;
+  refreshHttps();
 }
 
 async function applyNetworkChange(changes) {
@@ -134,28 +168,181 @@ function createWindow() {
   mainWindow.loadURL(running.url);
 }
 
+async function readHttpsPort() {
+  if (!running) return null;
+  try {
+    const estado = await fetch(`http://127.0.0.1:${running.port}/api/v1/https`, { signal: AbortSignal.timeout(2000) }).then((r) => r.json());
+    return estado.listening ? estado.listening_port : null;
+  } catch {
+    return null;
+  }
+}
+
+function httpsLinkFor(exposed) {
+  if (!httpsPort) return null;
+  const lan = exposed ? networkLink(httpsPort) : null;
+  return lan ? lan.replace(/^http:/, 'https:') : `https://localhost:${httpsPort}`;
+}
+
+async function refreshHttps() {
+  const port = await readHttpsPort();
+  if (port === httpsPort) return;
+  httpsPort = port;
+  refreshTray();
+}
+
 function refreshTray() {
   if (!tray || !running) return;
   const current = preferences();
   const exposed = running.host === NETWORK_HOST;
   const link = networkLink(running.port);
+  const httpsLink = httpsLinkFor(exposed);
   tray.setToolTip(exposed ? `Mock Server · ${link ?? running.url}` : `Mock Server · ${running.url}`);
   tray.setContextMenu(
     trayMenu({
       url: running.url,
+      port: running.port,
       exposed,
       requireKey: current.requireKey,
       networkLink: exposed ? link : null,
+      httpsLink,
+      mocksDir: current.mocksDir,
+      openAtLogin: Boolean(current.openAtLogin),
+      canOpenAtLogin: loginItem.supported(),
       showWindow,
       openInBrowser,
       copyNetworkLink: () => clipboard.writeText(link),
+      copyHttpsLink: () => clipboard.writeText(httpsLink),
       toggleNetwork,
       toggleKey,
       copyKey,
       renewKey,
+      changePort,
+      chooseMocksDir,
+      forgetMocksDir,
+      toggleOpenAtLogin,
+      update: {
+        state: updater.state(),
+        supported: updater.capability().supported,
+        version: app.getVersion(),
+        auto: preferences().autoUpdate !== false,
+        check: () => checkForUpdates(true),
+        download: startUpdate,
+        cancel: () => updater.cancel(),
+        install: installUpdate,
+        openPage: () => shell.openExternal(updater.state().available.url),
+        toggleAuto: () => {
+          writePreferences(userDir(), { autoUpdate: preferences().autoUpdate === false });
+          refreshTray();
+        },
+      },
       quit: () => app.quit(),
     }),
   );
+}
+
+async function checkForUpdates(manual) {
+  automaticCheck = !manual;
+  const state = await updater.check();
+  if (!manual) return;
+  if (state.error) {
+    dialog.showMessageBox({ type: 'warning', message: 'No se ha podido comprobar si hay actualizaciones', detail: state.error });
+  } else if (state.phase === 'available') {
+    const { response } = await dialog.showMessageBox({
+      type: 'info',
+      message: `Hay una versión nueva: ${state.available.version}`,
+      detail: `Tienes la ${app.getVersion()}.${updater.capability().supported ? ' Se descarga, se comprueba y se instala desde aquí.' : ' Esta copia no se puede actualizar sola; se abre la página de la versión.'}`,
+      buttons: [updater.capability().supported ? 'Descargar e instalar' : 'Abrir en GitHub', 'Más tarde'],
+      cancelId: 1,
+    });
+    if (response === 0) {
+      if (updater.capability().supported) await startUpdate();
+      else shell.openExternal(state.available.url);
+    }
+  } else if (state.phase === 'idle') {
+    dialog.showMessageBox({ type: 'info', message: 'Mock Server está al día', detail: `Tienes la versión ${app.getVersion()}, la última publicada.` });
+  }
+}
+
+async function startUpdate() {
+  try {
+    await updater.download();
+  } catch (error) {
+    dialog.showErrorBox('No se ha podido descargar la actualización', error.message);
+    return;
+  }
+  if (updater.state().phase === 'ready') await installUpdate();
+}
+
+async function installUpdate() {
+  const state = updater.state();
+  if (state.phase !== 'ready') return;
+  const { response } = await dialog.showMessageBox({
+    type: 'question',
+    message: `¿Instalar la versión ${state.available.version} ahora?`,
+    detail: 'Mock Server se cierra, se instala la versión nueva y vuelve a abrirse. Los mocks dejan de responder unos segundos.',
+    buttons: ['Instalar y reiniciar', 'Más tarde'],
+    cancelId: 1,
+  });
+  if (response !== 0) return;
+  try {
+    updater.install();
+  } catch (error) {
+    dialog.showErrorBox('No se ha podido instalar la actualización', error.message);
+    return;
+  }
+  setTimeout(() => app.quit(), 300);
+}
+
+async function changePort() {
+  const nuevo = await askNumber({
+    parent: mainWindow && mainWindow.isVisible() ? mainWindow : null,
+    title: 'Puerto de Mock Server',
+    label: 'Puerto en el que escucha Mock Server',
+    value: running ? running.port : preferredPort(preferences()),
+    min: 1,
+    max: 65535,
+    hint: 'Los clientes y el comando del MCP tienen que apuntar al nuevo puerto.',
+  });
+  if (!nuevo || (running && nuevo === running.port)) return;
+  portFromPreferences = true;
+  warnedAboutPort = false;
+  await applyNetworkChange({ port: nuevo });
+}
+
+async function chooseMocksDir() {
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    title: 'Carpeta de mocks',
+    message: 'Mock Server mantiene sus rutas al día con los ficheros YAML y JSON de esta carpeta, y nunca escribe en ella',
+    buttonLabel: 'Usar esta carpeta',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (canceled || !filePaths[0]) return;
+  await applyNetworkChange({ mocksDir: filePaths[0] });
+}
+
+async function forgetMocksDir() {
+  const accepted = await confirm({
+    message: '¿Dejar de usar la carpeta de mocks?',
+    detail: 'Las rutas que vienen de sus ficheros se quedan como están, pero dejan de seguir los cambios de la carpeta.',
+    accept: 'Dejar de usarla',
+  });
+  if (!accepted) {
+    refreshTray();
+    return;
+  }
+  await applyNetworkChange({ mocksDir: null });
+}
+
+function toggleOpenAtLogin() {
+  const enable = !preferences().openAtLogin;
+  try {
+    loginItem.apply(app, enable);
+    writePreferences(userDir(), { openAtLogin: enable });
+  } catch (error) {
+    dialog.showErrorBox('No se ha podido cambiar el inicio automático', error.message);
+  }
+  refreshTray();
 }
 
 async function confirm({ message, detail, accept }) {
@@ -320,7 +507,17 @@ async function launch() {
   );
   tray = new Tray(TRAY_ICON);
   refreshTray();
-  createWindow();
+  refreshHttps();
+  setInterval(refreshHttps, 15000).unref();
+  if (!loginItem.startedHidden(app)) createWindow();
+  const fallo = updater.lastInstallFailed();
+  if (fallo) {
+    dialog.showMessageBox({ type: 'warning', message: 'La última actualización no se pudo instalar', detail: `Sigue la versión ${app.getVersion()}. Motivo: ${fallo}.` });
+  }
+  if (preferences().autoUpdate !== false) setTimeout(() => checkForUpdates(false), 10000).unref();
+  setInterval(() => {
+    if (preferences().autoUpdate !== false) checkForUpdates(false);
+  }, UPDATE_CHECK_MS).unref();
 }
 
 if (!app.isPackaged) app.setPath('userData', `${app.getPath('userData')} Dev`);
@@ -333,6 +530,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('activate', () => running && showWindow());
   app.on('window-all-closed', () => {});
   app.on('before-quit', async (event) => {
+    updater.dispose();
     if (quitting || !running) {
       quitting = true;
       return;

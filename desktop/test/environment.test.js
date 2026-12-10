@@ -36,4 +36,14 @@ describe('el entorno del servidor', () => {
       delete process.env.ELECTRON_RUN_AS_NODE;
     }
   });
+
+  it('pasa la carpeta de mocks elegida y no hereda una del entorno cuando no hay ninguna', () => {
+    process.env.MOCK_SERVER_MOCKS_DIR = '/heredada';
+    try {
+      assert.equal('MOCK_SERVER_MOCKS_DIR' in serverEnvironment(base), false);
+      assert.equal(serverEnvironment({ ...base, mocksDir: '/mis/mocks' }).MOCK_SERVER_MOCKS_DIR, '/mis/mocks');
+    } finally {
+      delete process.env.MOCK_SERVER_MOCKS_DIR;
+    }
+  });
 });

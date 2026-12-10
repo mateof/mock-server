@@ -176,6 +176,7 @@ document at `/api/v1/openapi.json` and `/api/v1/openapi.yaml`.
 | PUT | `/api/v1/routes/{id}/graphql-operations` | Operations of a GraphQL route |
 | POST | `/api/v1/routes/{id}/graphql-schema/import` | Generate them by introspection |
 | PUT | `/api/v1/routes/{id}/websocket-messages` | Handlers of a WebSocket route |
+| PUT | `/api/v1/routes/{id}/callbacks` | Requests the route makes after answering |
 
 ### Tags and environments
 
@@ -203,7 +204,28 @@ document at `/api/v1/openapi.json` and `/api/v1/openapi.yaml`.
 | POST | `/api/v1/verify/calls` | Assert what was called, and how many times |
 | GET | `/api/v1/scenarios` | Scenarios in progress |
 | POST | `/api/v1/scenarios/reset` | Restart them |
+| POST | `/api/v1/reset` | Forget every session, scenario counter and store |
+| GET / POST | `/api/v1/contracts` | OpenAPI contracts traffic is checked against, see [Contracts](contracts.md) |
+| GET / PATCH / DELETE | `/api/v1/contracts/{id}` | One contract: mode, prefix, document |
+| POST | `/api/v1/contracts/validate` | Would the API accept this request and response? Nothing is sent |
+| GET | `/api/v1/sessions` | Test sessions seen recently (`X-Mock-Session`), see [Sessions](sessions.md) |
+| GET / DELETE | `/api/v1/sessions/{id}` | One session, or forget it |
+| POST | `/api/v1/sessions/{id}/reset` | Start a session over |
+| POST | `/api/v1/sessions/{id}/routes/activate` | Turn routes on for one session only |
+| POST | `/api/v1/sessions/{id}/routes/deactivate` | Turn routes off for one session only |
+| DELETE | `/api/v1/sessions/{id}/routes` | Drop a session's overrides |
+| GET / PUT / DELETE | `/api/v1/sessions/{id}/store` | Read, seed or empty a session's `ms.store` |
+| PUT / DELETE | `/api/v1/sessions/{id}/store/{key}` | One value of it |
 | POST | `/api/v1/routes/try` | Call a route through this server and see the answer |
+| GET / PUT | `/api/v1/https` | HTTPS listener: state, on/off and port, see [HTTPS](https.md) |
+| POST / DELETE | `/api/v1/https/ca` | Local CA |
+| POST / PUT / DELETE | `/api/v1/https/certificate` | Issue, install your own or remove the certificate |
+| GET | `/api/v1/https/download/{name}` | CA and certificate files |
+| GET | `/api/v1/mocks-dir` | Files of the mocks folder and the routes they gave, see [Mocks folder](mocks-dir.md) |
+| POST | `/api/v1/mocks-dir/sync` | Read the mocks folder now |
+| POST | `/api/v1/import/traffic` | Turn a HAR, a Postman collection or a curl command into mocks, see [Importing traffic](traffic-import.md) |
+| GET | `/api/v1/callbacks` | Callbacks pending and sent, see [Callbacks](callbacks.md) |
+| POST | `/api/v1/callbacks/cancel` | Stop pending callbacks |
 | GET | `/api/v1/waiting` | Requests held by active wait |
 | POST | `/api/v1/waiting/release` | Let one (or all of them) continue |
 

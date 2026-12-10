@@ -18,6 +18,8 @@ const criteriaService = require('./criteria-evaluator.service');
 const graphqlService = require('./graphql.service');
 const faultService = require('./fault.service');
 const scenarioService = require('./scenario.service');
+const callbackService = require('./callback.service');
+const transferService = require('./transfer.service');
 const websocketService = require('./websocket.service');
 const proxyMiddleware = require('../middlewares/proxy.middleware');
 const config = require('./paths');
@@ -256,7 +258,9 @@ function buildColumns(payload) {
         sequence_mode: payload.sequenceMode === 'loop' ? 'loop' : 'stick',
         // En una ruta proxy el sitio del script son pre y post, no este
         mock_script: isProxy ? null : (payload.mockScript || null),
-        sse_loop: toBool(payload.sseLoop) ? 1 : 0
+        sse_loop: toBool(payload.sseLoop) ? 1 : 0,
+        wait_timeout_ms: Math.max(0, parseInt(payload.waitTimeoutMs) || 0),
+        contract_validation: payload.contractValidation === 'off' ? 'off' : 'inherit'
     };
 }
 
@@ -301,6 +305,7 @@ async function getRoute(id) {
 
     route.conditions = await sqliteService.getConditionalResponses(routeId);
     route.sequence = await sqliteService.getAllRouteSequence(routeId);
+    route.callbacks = await callbackService.listFor(routeId);
 
     if (route.tiporespuesta === 'proxy') {
         route.fallbacks = await sqliteService.getAllProxyFallbacks(routeId);
@@ -332,8 +337,8 @@ async function createRoute(payload, options = {}) {
             activo, orden, fileName, filePath, fileMimeType, tags, operationId, summary, description,
             requestBodyExample, proxy_timeout, proxy_request_headers, proxy_request_params, proxy_pre_script, proxy_post_script,
             recording, recording_mode, latency_mode, latency_ms, latency_max_ms, fault_rate, fault_type, fault_status,
-            templating, sequence_mode, mock_script, sse_loop)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            templating, sequence_mode, mock_script, sse_loop, wait_timeout_ms, contract_validation)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [columns.tipo, columns.ruta, columns.codigo, columns.respuesta, columns.tiporespuesta,
          columns.esperaActiva, columns.isRegex, columns.customHeaders, columns.activo, orden,
          file.fileName || null, file.filePath || null, file.fileMimeType || null,
@@ -342,7 +347,7 @@ async function createRoute(payload, options = {}) {
          columns.proxy_pre_script, columns.proxy_post_script, columns.recording, columns.recording_mode,
          columns.latency_mode, columns.latency_ms, columns.latency_max_ms,
          columns.fault_rate, columns.fault_type, columns.fault_status, columns.templating,
-         columns.sequence_mode, columns.mock_script, columns.sse_loop]
+         columns.sequence_mode, columns.mock_script, columns.sse_loop, columns.wait_timeout_ms, columns.contract_validation]
     );
 
     if (Array.isArray(payload.conditions)) {
@@ -392,7 +397,8 @@ async function updateRoute(id, payload, options = {}) {
             tags = ?, operationId = ?, summary = ?, description = ?, requestBodyExample = ?, proxy_timeout = ?,
             proxy_request_headers = ?, proxy_request_params = ?, proxy_pre_script = ?, proxy_post_script = ?,
             recording = ?, recording_mode = ?, latency_mode = ?, latency_ms = ?, latency_max_ms = ?,
-            fault_rate = ?, fault_type = ?, fault_status = ?, templating = ?, sequence_mode = ?, mock_script = ?, sse_loop = ?
+            fault_rate = ?, fault_type = ?, fault_status = ?, templating = ?, sequence_mode = ?, mock_script = ?, sse_loop = ?,
+            wait_timeout_ms = ?, contract_validation = ?
          WHERE id = ?`,
         [columns.tipo, columns.ruta, columns.codigo, columns.respuesta, columns.tiporespuesta,
          columns.esperaActiva, columns.isRegex, columns.customHeaders, columns.activo, orden,
@@ -402,7 +408,7 @@ async function updateRoute(id, payload, options = {}) {
          columns.proxy_pre_script, columns.proxy_post_script, columns.recording, columns.recording_mode,
          columns.latency_mode, columns.latency_ms, columns.latency_max_ms,
          columns.fault_rate, columns.fault_type, columns.fault_status, columns.templating,
-         columns.sequence_mode, columns.mock_script, columns.sse_loop, routeId]
+         columns.sequence_mode, columns.mock_script, columns.sse_loop, columns.wait_timeout_ms, columns.contract_validation, routeId]
     );
 
     if (Array.isArray(payload.conditions)) {
@@ -439,6 +445,7 @@ async function deleteRoute(id) {
         });
     }
 
+    await transferService.deleteRouteChildren(routeId);
     await dbRun('DELETE FROM rutas WHERE id = ?', [routeId]);
     console.log(`[ROUTES] Ruta ${routeId} eliminada`);
     await proxyMiddleware.reloadProxyConfigs();
@@ -675,6 +682,15 @@ async function saveWebSocketMessages(routeId, messages) {
     return messages.length;
 }
 
+async function saveCallbacks(routeId, callbacks) {
+    try {
+        return await callbackService.save(Number(routeId), callbacks);
+    } catch (e) {
+        if (e instanceof callbackService.CallbackValidationError) throw new RouteValidationError(e.message);
+        throw e;
+    }
+}
+
 // ===== ORDEN =====
 
 /**
@@ -734,8 +750,8 @@ async function duplicateRoute(id, newPath) {
             requestBodyExample, proxy_timeout, proxy_request_headers, proxy_request_params, proxy_pre_script,
             proxy_post_script, graphql_schema, graphql_proxy_url, recording, recording_mode,
             latency_mode, latency_ms, latency_max_ms, fault_rate, fault_type, fault_status, templating,
-            sequence_mode, mock_script, sse_loop)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            sequence_mode, mock_script, sse_loop, wait_timeout_ms, contract_validation)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [original.tipo, newPath, original.codigo, original.respuesta, original.tiporespuesta,
          original.esperaActiva, original.isRegex, original.customHeaders, original.activo, orden,
          fileName, filePath, fileMimeType, original.tags, original.operationId, original.summary,
@@ -747,7 +763,7 @@ async function duplicateRoute(id, newPath) {
          0, original.recording_mode,
          original.latency_mode, original.latency_ms, original.latency_max_ms,
          original.fault_rate, original.fault_type, original.fault_status, original.templating,
-         original.sequence_mode, original.mock_script, original.sse_loop]
+         original.sequence_mode, original.mock_script, original.sse_loop, original.wait_timeout_ms || 0, original.contract_validation || 'inherit']
     );
 
     const nuevoId = result.lastID;
@@ -759,6 +775,9 @@ async function duplicateRoute(id, newPath) {
 
     const pasos = await sqliteService.getAllRouteSequence(Number(id));
     if (pasos.length) await sqliteService.saveRouteSequence(nuevoId, pasos);
+
+    const callbacks = await callbackService.listFor(Number(id));
+    if (callbacks.length) await callbackService.save(nuevoId, callbacks.map(callbackService.toView));
 
     if (isProxy) {
         const fallbacks = await sqliteService.getAllProxyFallbacks(Number(id));
@@ -820,6 +839,7 @@ module.exports = {
     saveGraphQLProxyUrl,
     importGraphQLSchema,
     saveWebSocketMessages,
+    saveCallbacks,
     reorderRoutes,
     duplicateRoute
 };

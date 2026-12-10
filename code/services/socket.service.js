@@ -42,6 +42,10 @@ const init = (server) => {
     });
 };
 
+const attach = (server) => {
+    if (io) io.attach(server);
+};
+
 // ===== FUNCIONES DE EMISIÓN =====
 const sendData = (route, data) => {
     io.emit(route, data);
@@ -215,6 +219,7 @@ const sendToLog = (data) => {
 };
 
 exports.init = init;
+exports.attach = attach;
 exports.sendData = sendData;
 exports.sendToLog = sendToLog;
 exports.log = log;

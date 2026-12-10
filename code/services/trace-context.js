@@ -40,6 +40,11 @@ function routeId() {
  * Número de orden dentro de la traza. Los pasos se emiten en el mismo
  * milisegundo con frecuencia, así que ordenar por tiempo no basta.
  */
+function session() {
+    const contexto = actual();
+    return contexto && contexto.session ? contexto.session : null;
+}
+
 function siguienteOrden() {
     const contexto = actual();
     if (!contexto) return null;
@@ -47,4 +52,4 @@ function siguienteOrden() {
     return contexto.seq;
 }
 
-module.exports = { run, actual, traceId, routeId, siguienteOrden };
+module.exports = { run, actual, traceId, routeId, session, siguienteOrden };

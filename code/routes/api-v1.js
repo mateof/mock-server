@@ -84,7 +84,7 @@ const numeros = (v) => {
 // Una ruta de tipo file viaja como multipart, y en un formulario todo es texto:
 // los booleanos llegan como "true" y las listas como JSON dentro de un campo
 const CAMPOS_BOOLEANOS = ['is_regex', 'active', 'wait_mode', 'templating', 'sse_loop', 'recording'];
-const CAMPOS_NUMERICOS = ['proxy_timeout', 'latency_ms', 'latency_max_ms', 'fault_rate'];
+const CAMPOS_NUMERICOS = ['proxy_timeout', 'latency_ms', 'latency_max_ms', 'fault_rate', 'wait_timeout_ms'];
 const CAMPOS_JSON = ['tags', 'custom_headers', 'conditions', 'proxy_request_headers', 'proxy_request_params'];
 
 function desdeFormulario(body = {}) {
@@ -138,7 +138,8 @@ const filtrosDeLog = (query = {}) => ({
     search: query.search,
     route_id: numero(query.route_id),
     trace_id: query.trace_id,
-    min_duration: numero(query.min_duration)
+    min_duration: numero(query.min_duration),
+    session: query.session
 });
 
 const API = { source: 'API' };
@@ -268,6 +269,8 @@ router.post('/routes/:id/graphql-schema/import', atiende(async (req) => control.
 
 router.put('/routes/:id/websocket-messages', atiende(async (req) => control.setWebsocketMessages(req.params.id, req.body, API)));
 
+router.put('/routes/:id/callbacks', atiende(async (req) => control.setRouteCallbacks(req.params.id, req.body, API)));
+
 // ===== TAGS =====
 
 router.get('/tags', atiende(async () => control.listTags()));
@@ -344,11 +347,99 @@ router.post('/logs/:id/mock', atiende(async (req) => control.createMockFromLogEn
 
 router.post('/verify/calls', atiende(async (req) => control.verifyCalls(req.body)));
 
-router.get('/scenarios', atiende(async () => control.listScenarios()));
+router.get('/scenarios', atiende(async (req) => control.listScenarios({ session: req.query.session })));
 
-router.post('/scenarios/reset', atiende(async (req) => control.resetRouteSequence({ id: numero(req.body.id) }, API)));
+router.post('/scenarios/reset', atiende(async (req) => control.resetRouteSequence({ id: numero(req.body.id), session: req.body.session }, API)));
+
+router.post('/reset', atiende(async () => control.resetEverything(API)));
+
+router.get('/contracts', atiende(async () => control.listContracts()));
+
+router.post('/contracts', atiende(async (req, res) => {
+    res.status(201);
+    return control.createContract(req.body, API);
+}));
+
+router.post('/contracts/validate', atiende(async (req) => control.validateAgainstContract(req.body)));
+
+router.get('/contracts/:id', atiende(async (req) => control.getContract({ id: req.params.id, include_document: bool(req.query.include_document) === true })));
+
+router.patch('/contracts/:id', atiende(async (req) => control.updateContract(req.params.id, req.body, API)));
+
+router.delete('/contracts/:id', atiende(async (req) => control.deleteContract(req.params.id, API)));
+
+router.get('/sessions', atiende(async () => control.listSessions()));
+
+router.get('/sessions/:id', atiende(async (req) => control.getSession({ id: req.params.id })));
+
+router.delete('/sessions/:id', atiende(async (req) => control.deleteSession({ id: req.params.id }, API)));
+
+router.post('/sessions/:id/reset', atiende(async (req) => control.resetSession({ id: req.params.id }, API)));
+
+router.post('/sessions/:id/routes/activate', atiende(async (req) => control.setSessionRoutesActive({
+    session: req.params.id,
+    active: true,
+    exclusive: bool(req.body.exclusive) === true,
+    ...selector(req.body)
+}, API)));
+
+router.post('/sessions/:id/routes/deactivate', atiende(async (req) => control.setSessionRoutesActive({
+    session: req.params.id,
+    active: false,
+    ...selector(req.body)
+}, API)));
+
+router.delete('/sessions/:id/routes', atiende(async (req) => control.clearSessionRoutes({ session: req.params.id }, API)));
+
+router.get('/sessions/:id/store', atiende(async (req) => control.getSessionStore({ session: req.params.id })));
+
+router.put('/sessions/:id/store', atiende(async (req) => control.setSessionStore({ session: req.params.id, ...req.body }, API)));
+
+router.delete('/sessions/:id/store', atiende(async (req) => control.clearSessionStore({ session: req.params.id }, API)));
+
+router.put('/sessions/:id/store/:key', atiende(async (req) => control.setSessionStoreValue({
+    session: req.params.id,
+    key: req.params.key,
+    value: req.body.value
+}, API)));
+
+router.delete('/sessions/:id/store/:key', atiende(async (req) => control.deleteSessionStoreValue({
+    session: req.params.id,
+    key: req.params.key
+}, API)));
 
 // ===== ESPERA ACTIVA =====
+
+router.post('/import/traffic', atiende(async (req) => control.importTraffic(req.body, API)));
+
+router.get('/https', atiende(async () => control.httpsStatus()));
+
+router.put('/https', atiende(async (req) => control.configureHttps({ enabled: bool(req.body.enabled), port: numero(req.body.port) }, API)));
+
+router.post('/https/ca', atiende(async (req) => control.createHttpsCa(req.body, API)));
+
+router.delete('/https/ca', atiende(async () => control.deleteHttpsCa(API)));
+
+router.post('/https/certificate', atiende(async (req) => control.issueHttpsCertificate(req.body, API)));
+
+router.put('/https/certificate', atiende(async (req) => control.uploadHttpsCertificate(req.body, API)));
+
+router.delete('/https/certificate', atiende(async () => control.deleteHttpsCertificate(API)));
+
+router.get('/https/download/:name', atiende(async (req, res) => {
+    const fichero = control.downloadHttps(req.params.name, { password: req.query.password });
+    res.setHeader('Content-Type', fichero.type);
+    res.setHeader('Content-Disposition', `attachment; filename="${fichero.filename}"`);
+    res.send(fichero.content);
+}));
+
+router.get('/mocks-dir', atiende(async () => control.mocksDirStatus()));
+
+router.post('/mocks-dir/sync', atiende(async () => control.syncMocksDir(API)));
+
+router.get('/callbacks', atiende(async (req) => control.listCallbacks({ route_id: numero(req.query.route_id) })));
+
+router.post('/callbacks/cancel', atiende(async (req) => control.cancelCallbacks(req.body, API)));
 
 router.get('/waiting', atiende(async () => control.listWaiting()));
 

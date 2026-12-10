@@ -8,6 +8,10 @@ const faultService = require('../services/fault.service');
 const templateService = require('../services/template.service');
 const envService = require('../services/environment.service');
 const scenarioService = require('../services/scenario.service');
+const sessionService = require('../services/session.service');
+const traceContext = require('../services/trace-context');
+const contractService = require('../services/contract.service');
+const callbackService = require('../services/callback.service');
 const scriptRunner = require('../services/script-runner.service');
 const sseService = require('../services/sse.service');
 const moment = require("moment");
@@ -139,7 +143,8 @@ async function checkRoute(req, res, next) {
     console.log(`[ROUTE] ${method} ${url}`);
     console.log(`[ROUTE] Headers: ${JSON.stringify(req.headers).substring(0, 200)}...`);
 
-    let rute = await sqliteService.getRuta(url, method.toLowerCase());
+    const sesion = traceContext.session() || sessionService.DEFAULT;
+    let rute = await sqliteService.getRuta(url, method.toLowerCase(), sessionService.overridesOf(sesion));
     console.log(`[ROUTE] Ruta encontrada en BD: ${rute ? 'SÍ' : 'NO'}`);
 
     if (rute) {
@@ -185,9 +190,24 @@ async function checkRoute(req, res, next) {
         let responseBody = rute.respuesta;
         let responseHeaders = rute.customHeaders;
 
-        // Una sola vez por petición: si se consultara en cada sitio, el criterio
-        // y la plantilla verían números distintos dentro de la misma llamada
-        const numeroLlamada = scenarioService.registrarLlamada(rute.id);
+        const contrato = contractService.checkRequest(req, { route: rute });
+        if (contrato) {
+            trace.step(trace.PASOS.CONTRACT, {
+                message: contrato.violations.length
+                    ? `La petición no cumple ${contrato.operation} de ${contrato.contract} (${contrato.violations.length})`
+                    : `La petición cumple ${contrato.operation} de ${contrato.contract}`,
+                level: contrato.violations.length ? 'warning' : 'info',
+                details: { contract: contrato.contract, operation: contrato.operation, mode: contrato.mode, violations: contrato.violations }
+            });
+            if (contrato.blocked) {
+                res.setHeader(contractService.RESULT_HEADER, contractService.headerSummary(contrato.violations.length, 0));
+                res.status(400).json(contractService.blockedBody(contrato));
+                log.mock(method, url, 400, Date.now() - requestStart);
+                return;
+            }
+        }
+
+        const numeroLlamada = scenarioService.registrarLlamada(rute.id, sesion);
 
         // Evaluar condiciones ANTES de la espera activa (para mostrar la respuesta real en pending list)
         try {
@@ -309,8 +329,29 @@ async function checkRoute(req, res, next) {
                 originalType: rute.tiporespuesta,   // Tipo original
                 originalHeaders: rute.customHeaders // Headers originales
             };
+            const desconexion = new AbortController();
+            const alCerrar = () => { if (!res.writableEnded) desconexion.abort(); };
+            res.once('close', alCerrar);
+            const limiteMs = rute.wait_timeout_ms > 0 ? rute.wait_timeout_ms : semaphore.defaultTimeoutMs();
+            const esperando = semaphore.addToListAndWait(itemLW, { timeoutMs: limiteMs, signal: desconexion.signal });
             sendData('addItem', itemLW);
-            await semaphore.addToListAndWait(itemLW);
+            const motivo = await esperando;
+            res.off('close', alCerrar);
+            if (motivo === semaphore.DISCONNECTED) {
+                sendData('deleteItem', itemLW.id);
+                trace.step(trace.PASOS.WAIT, {
+                    message: 'Espera activa: el cliente se fue antes de que se liberara',
+                    level: 'warning'
+                });
+                return;
+            }
+            if (motivo === semaphore.TIMEOUT) {
+                trace.step(trace.PASOS.WAIT, {
+                    message: `Espera activa: liberada sola al cumplirse ${limiteMs} ms`,
+                    level: 'warning',
+                    details: { timeout_ms: limiteMs }
+                });
+            }
             console.log(`[ROUTE] Señal recibida, continuando...`);
             // Guardar respuesta personalizada si existe
             if (itemLW.customResponse !== undefined && itemLW.customResponse !== null) {
@@ -322,7 +363,7 @@ async function checkRoute(req, res, next) {
                 message: 'Espera activa liberada',
                 details: { custom_response: !!itemLW.customResponse }
             });
-            rute = await sqliteService.getRuta(url, method.toLowerCase());
+            rute = await sqliteService.getRuta(url, method.toLowerCase(), sessionService.overridesOf(sesion));
             console.log(`[ROUTE] Ruta recargada después de espera`);
         }
 
@@ -537,6 +578,36 @@ async function checkRoute(req, res, next) {
 
         // Aplicar headers personalizados (pueden ser del customResponse o de la ruta)
         applyCustomHeaders(res, responseHeaders);
+
+        if (contrato) {
+            const enRespuesta = contractService.checkResponse(contrato, {
+                status: responseCode,
+                contentType: responseType === 'json' ? 'application/json' : String(res.getHeader('content-type') || ''),
+                body: responseType === 'json' ? responseBody : null
+            });
+            if (enRespuesta.length) {
+                trace.step(trace.PASOS.CONTRACT, {
+                    message: `La respuesta no cumple ${contrato.operation} de ${contrato.contract} (${enRespuesta.length})`,
+                    level: 'warning',
+                    details: { contract: contrato.contract, operation: contrato.operation, violations: enRespuesta }
+                });
+            }
+            res.setHeader(contractService.RESULT_HEADER, contractService.headerSummary(contrato.violations.length, enRespuesta.length));
+        }
+
+        const trazaDeLaPeticion = traceContext.traceId();
+        const cuerpoEnviado = ['file', 'sse', 'graphql', 'websocket'].includes(responseType) ? null : responseBody;
+        res.once('finish', () => {
+            callbackService.schedule({
+                routeId: rute.id,
+                req,
+                params: extractPathParams(rute, url),
+                response: { status: res.statusCode, body: cuerpoEnviado, headers: res.getHeaders() },
+                session: sesion,
+                traceId: trazaDeLaPeticion,
+                callCount: numeroLlamada
+            }).catch((e) => console.error(`[CALLBACK] No se pudieron programar: ${e.message}`));
+        });
 
         // Aplicar headers inline si vienen como JSON object
         if (customResponse && customResponse.headers) {

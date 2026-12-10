@@ -27,6 +27,7 @@
     },
     "files": [
       "*.js",
+      "update/**/*",
       "scripts/targets.js",
       "assets/**/*",
       "package.json"

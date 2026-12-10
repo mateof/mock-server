@@ -80,7 +80,20 @@ The server is stateless on purpose. A tool-only server needs nothing between cal
 | `import_graphql_schema` | Introspects a real GraphQL endpoint and generates the operations |
 | `set_websocket_messages` | Sets the on-connect, on-message and periodic handlers |
 | `set_route_sequence` | Stateful scenario: answers by call number, for polling flows |
-| `reset_route_sequence` | Puts a scenario back to its first step |
+| `reset_route_sequence` | Puts a scenario back to its first step, in one session or in all of them |
+| `https_status` / `configure_https` | HTTPS listener, local CA and certificate |
+| `mocks_dir` | State of the mocks folder, or read it now |
+| `import_traffic` | Creates mocks from a HAR, a Postman collection or a curl command, with a dry run |
+| `set_route_callbacks` | Makes a route call a URL after answering, with templates and retries |
+| `list_callbacks` / `cancel_callbacks` | Callbacks pending and sent; stop pending ones |
+| `list_contracts` | OpenAPI contracts traffic is checked against, and their mode |
+| `add_contract` / `update_contract` / `delete_contract` | Manage them: report, enforce or off |
+| `validate_against_contract` | Would the API accept this request (and response)? Nothing is sent |
+| `list_sessions` | Test sessions seen recently (`X-Mock-Session`) |
+| `get_session` | Counters, route overrides and stored data of one session |
+| `reset_session` | Starts a session over, or every session without an id |
+| `set_session_routes_active` | Turns routes on or off for one session only, optionally exclusive |
+| `session_store` | Reads, seeds, sets or clears what scripts keep in `ms.store` |
 | `set_route_faults` | Latency and fault injection: makes a route slow, unreliable, or both |
 | `create_route` / `update_route` with `templating` | Turns on `{{...}}` substitution in the body and headers |
 | `set_routes_active` | Enables or disables a whole set of routes at once, by ids or by tag |

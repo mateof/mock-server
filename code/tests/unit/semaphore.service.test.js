@@ -227,3 +227,50 @@ describe('SemaphoreService', () => {
         });
     });
 });
+
+describe('límites de la espera activa', () => {
+    const anterior = process.env.MOCK_SERVER_WAIT_TIMEOUT_MS;
+    afterEach(() => {
+        if (anterior === undefined) delete process.env.MOCK_SERVER_WAIT_TIMEOUT_MS;
+        else process.env.MOCK_SERVER_WAIT_TIMEOUT_MS = anterior;
+    });
+
+    test('se suelta sola al cumplirse el tope, para que un CI no se quede colgado', async () => {
+        const element = { id: 'tope', url: '/x' };
+        const motivo = await semaphore.addToListAndWait(element, { timeoutMs: 30 });
+        expect(motivo).toBe(semaphore.TIMEOUT);
+        expect(semaphore.getList().some((e) => e.id === 'tope')).toBe(false);
+    });
+
+    test('anuncia cuándo vence, para que el panel pueda enseñarlo', () => {
+        const element = { id: 'vence', url: '/x' };
+        semaphore.addToListAndWait(element, { timeoutMs: 60000 });
+        expect(Date.parse(element.expiresAt)).toBeGreaterThan(Date.now());
+        semaphore.wakeUp('vence');
+    });
+
+    test('sale de la lista de pendientes si el cliente se va antes de que nadie la suelte', async () => {
+        const element = { id: 'cuelga', url: '/x' };
+        const desconexion = new AbortController();
+        const esperando = semaphore.addToListAndWait(element, { signal: desconexion.signal });
+        desconexion.abort();
+        expect(await esperando).toBe(semaphore.DISCONNECTED);
+        expect(semaphore.getList().some((e) => e.id === 'cuelga')).toBe(false);
+    });
+
+    test('soltarla a mano antes del tope gana y no vuelve a resolverse después', async () => {
+        const element = { id: 'gana', url: '/x' };
+        const esperando = semaphore.addToListAndWait(element, { timeoutMs: 40 });
+        semaphore.wakeUp('gana', { code: 201 });
+        expect(await esperando).toBe(semaphore.RELEASED);
+        await new Promise((r) => setTimeout(r, 60));
+        expect(element.releasedBy).toBe(semaphore.RELEASED);
+    });
+
+    test('sin tope en la ruta usa el del servidor, y sin ninguno no hay límite', () => {
+        delete process.env.MOCK_SERVER_WAIT_TIMEOUT_MS;
+        expect(semaphore.defaultTimeoutMs()).toBe(0);
+        process.env.MOCK_SERVER_WAIT_TIMEOUT_MS = '15000';
+        expect(semaphore.defaultTimeoutMs()).toBe(15000);
+    });
+});

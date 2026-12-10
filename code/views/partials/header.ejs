@@ -66,6 +66,13 @@
                     <li><a class="dropdown-item <%= locale === 'gl' ? 'active' : '' %>" href="/lang/gl"><img src="/images/flags/gl.svg" alt="GL" class="lang-flag-img"> <%= __('languages.gl') %></a></li>
                 </ul>
             </div>
+            <% if (typeof accesoConClave !== 'undefined' && accesoConClave) { %>
+            <form method="post" action="/api/access/logout" class="m-0">
+                <button type="submit" class="btn-language" title="<%= __('access.logout') %>">
+                    <i class="fa fa-sign-out"></i> <span class="lang-code"><%= __('access.logout') %></span>
+                </button>
+            </form>
+            <% } %>
             <!-- Estado del servidor -->
             <button class="navbar-status-btn" id="serverStatus" onclick="openConnectionModal()" title="<%= __('nav.viewStatus') %>">
                 <span class="status-dot" id="statusDot"></span>

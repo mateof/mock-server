@@ -38,5 +38,6 @@ RUN addgroup -g 1001 -S appgroup && \
 USER appuser
 
 EXPOSE 3880
+EXPOSE 3443
 
 CMD ["node", "app.js"]

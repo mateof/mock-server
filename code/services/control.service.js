@@ -28,6 +28,12 @@ const scriptRunner = require('./script-runner.service');
 const logService = require('./log.service');
 const recordingService = require('./recording.service');
 const scenarioService = require('./scenario.service');
+const sessionService = require('./session.service');
+const contractService = require('./contract.service');
+const callbackService = require('./callback.service');
+const trafficImport = require('./traffic-import.service');
+const mocksDirService = require('./mocks-dir.service');
+const httpsService = require('./https.service');
 const environmentService = require('./environment.service');
 const websocketService = require('./websocket.service');
 const versionService = require('./version.service');
@@ -101,6 +107,8 @@ function toPayload(args, base = {}) {
     if (args.is_regex !== undefined) payload.isRegex = args.is_regex;
     if (args.active !== undefined) payload.activo = args.active;
     if (args.wait_mode !== undefined) payload.esperaActiva = args.wait_mode;
+    if (args.wait_timeout_ms !== undefined) payload.waitTimeoutMs = args.wait_timeout_ms;
+    if (args.contract_validation !== undefined) payload.contractValidation = args.contract_validation;
     if (args.custom_headers !== undefined) payload.customHeaders = args.custom_headers;
     if (args.tags !== undefined) payload.tags = args.tags;
     if (args.operation_id !== undefined) payload.operationId = args.operation_id;
@@ -166,6 +174,9 @@ function toRouteView(row, { detailed = false, includeDocs = false } = {}) {
         is_regex: row.isRegex === 1,
         active: row.activo !== 0,
         wait_mode: row.esperaActiva === 1,
+        wait_timeout_ms: row.wait_timeout_ms || 0,
+        contract_validation: row.contract_validation === 'off' ? 'off' : 'inherit',
+        source_file: row.source_file || null,
         order: row.orden,
         tags: parse(row.tags) || []
     };
@@ -206,6 +217,10 @@ function toRouteView(row, { detailed = false, includeDocs = false } = {}) {
             active: p.activo !== 0
         }));
         view.calls_so_far = scenarioService.llamadas(row.id);
+    }
+
+    if (Array.isArray(row.callbacks) && row.callbacks.length) {
+        view.callbacks = row.callbacks.map(callbackService.toView);
     }
 
     // Solo se asoma cuando hay algo configurado: en la inmensa mayoría de rutas
@@ -305,7 +320,9 @@ function baseFromRoute(ruta) {
         templating: ruta.templating === 1,
         sequenceMode: ruta.sequence_mode,
         mockScript: ruta.mock_script,
-        sseLoop: ruta.sse_loop === 1
+        sseLoop: ruta.sse_loop === 1,
+        waitTimeoutMs: ruta.wait_timeout_ms || 0,
+        contractValidation: ruta.contract_validation || 'inherit'
     };
 }
 
@@ -803,6 +820,117 @@ async function setWebsocketMessages(id, { messages }, { source } = {}) {
     return { updated: true, route: toRouteView(await routesService.getRoute(id), { detailed: true }) };
 }
 
+function conErrorHttps(fn) {
+    try {
+        return fn();
+    } catch (e) {
+        if (e instanceof httpsService.HttpsError) throw invalid(e.message);
+        if (e && e.code === 'not_found') throw notFound(e.message);
+        throw e;
+    }
+}
+
+function httpsStatus() {
+    return httpsService.status();
+}
+
+async function configureHttps({ enabled, port } = {}, { source } = {}) {
+    const resultado = await conErrorHttpsAsync(() => httpsService.configure({ enabled, port }));
+    anotar(source, `HTTPS ${resultado.enabled ? `on, port ${resultado.port}` : 'off'}`);
+    return resultado;
+}
+
+async function conErrorHttpsAsync(fn) {
+    try {
+        return await fn();
+    } catch (e) {
+        if (e instanceof httpsService.HttpsError) throw invalid(e.message);
+        throw e;
+    }
+}
+
+function createHttpsCa({ name, days, replace } = {}, { source } = {}) {
+    const resultado = conErrorHttps(() => httpsService.createCa({ name, days, replace }));
+    anotar(source, 'local CA created', 'warning');
+    return resultado;
+}
+
+function deleteHttpsCa({ source } = {}) {
+    const resultado = httpsService.deleteCa();
+    anotar(source, 'local CA deleted', 'warning');
+    return resultado;
+}
+
+function issueHttpsCertificate({ hosts, days } = {}, { source } = {}) {
+    const resultado = conErrorHttps(() => httpsService.issue({ hosts, days }));
+    anotar(source, `HTTPS certificate issued for ${resultado.certificate.names.length} names`);
+    return resultado;
+}
+
+function uploadHttpsCertificate(args = {}, { source } = {}) {
+    const resultado = conErrorHttps(() => httpsService.uploadCustom(args));
+    anotar(source, 'custom HTTPS certificate installed');
+    return resultado;
+}
+
+function deleteHttpsCertificate({ source } = {}) {
+    const resultado = httpsService.deleteCertificate();
+    anotar(source, 'HTTPS certificate deleted', 'warning');
+    return resultado;
+}
+
+function downloadHttps(name, options = {}) {
+    return conErrorHttps(() => httpsService.download(name, options));
+}
+
+function mocksDirStatus() {
+    return mocksDirService.status();
+}
+
+async function syncMocksDir({ source } = {}) {
+    const estado = mocksDirService.status();
+    if (!estado.enabled) throw unprocessable('No mocks folder is configured: set MOCK_SERVER_MOCKS_DIR');
+    const resultado = await mocksDirService.sync();
+    anotar(source, `mocks folder synced: ${resultado.files.length} file(s)`);
+    return resultado;
+}
+
+async function importTraffic(args = {}, { source } = {}) {
+    const { content, ...options } = args;
+    if (content === undefined || content === null || content === '') throw invalid('content is required: a HAR file, a Postman collection or a curl command');
+    if (options.mode !== undefined && !['update', 'skip'].includes(options.mode)) throw invalid("mode must be 'update' or 'skip'");
+    let resumen;
+    try {
+        resumen = await trafficImport.importTraffic(content, options);
+    } catch (e) {
+        if (e instanceof trafficImport.TrafficImportError) throw invalid(e.message);
+        throw e;
+    }
+    if (!resumen.dry_run) {
+        anotar(source, `${resumen.format} import: ${resumen.created} created, ${resumen.updated} updated, ${resumen.skipped} skipped`);
+    }
+    return resumen;
+}
+
+async function setRouteCallbacks(id, { callbacks }, { source } = {}) {
+    await exigirRuta(id);
+    if (!Array.isArray(callbacks)) throw invalid('callbacks must be an array (an empty one removes them all)');
+    await routesService.saveCallbacks(id, callbacks);
+    anotar(source, `${callbacks.length} callback(s) on route ${id}`);
+    return { updated: true, route: toRouteView(await routesService.getRoute(id), { detailed: true }) };
+}
+
+function listCallbacks({ route_id } = {}) {
+    const { pending, recent } = callbackService.list({ route_id });
+    return { pending_count: pending.length, pending, recent };
+}
+
+function cancelCallbacks({ id } = {}, { source } = {}) {
+    const cancelled = callbackService.cancel(id);
+    anotar(source, `${cancelled} pending callback(s) cancelled`);
+    return { cancelled };
+}
+
 async function setRouteSequence(id, { sequence, mode }, { source } = {}) {
     const ruta = await exigirRuta(id);
     if (ruta.tiporespuesta === 'proxy') {
@@ -823,15 +951,218 @@ async function setRouteSequence(id, { sequence, mode }, { source } = {}) {
     return { updated: true, route: toRouteView(await routesService.getRoute(id), { detailed: true }) };
 }
 
-async function resetRouteSequence({ id } = {}, { source } = {}) {
-    const total = scenarioService.reiniciar(id);
-    anotar(source, `scenario reset${id ? ` on route ${id}` : ' (all routes)'}`);
+async function resetRouteSequence({ id, session } = {}, { source } = {}) {
+    const total = scenarioService.reiniciar(id, session === undefined ? undefined : sessionService.normalize(session));
+    anotar(source, `scenario reset${id ? ` on route ${id}` : ' (all routes)'}${session ? ` in session ${session}` : ''}`);
     return { reset: true, id: id ?? null, cleared: total };
 }
 
-function listScenarios() {
-    const estado = scenarioService.estado();
-    return { count: estado.length, scenarios: estado };
+function listScenarios({ session } = {}) {
+    const estado = scenarioService.estado(sessionService.normalize(session));
+    return { session: sessionService.normalize(session), count: estado.length, scenarios: estado };
+}
+
+async function contenidoDeContrato({ content, url }) {
+    if (content !== undefined && content !== null && content !== '') {
+        return typeof content === 'string' ? content : JSON.stringify(content);
+    }
+    if (!url) throw invalid('content or url is required');
+    let respuesta;
+    try {
+        respuesta = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    } catch (e) {
+        throw invalid(`Could not download the contract from ${url}: ${e.message}`);
+    }
+    if (!respuesta.ok) throw invalid(`Could not download the contract from ${url}: HTTP ${respuesta.status}`);
+    return respuesta.text();
+}
+
+function conErrorDeContrato(fn) {
+    return fn().catch((e) => {
+        if (e instanceof contractService.ContractError) throw invalid(e.message);
+        if (e && e.code === 'not_found') throw notFound(e.message);
+        throw e;
+    });
+}
+
+async function listContracts() {
+    const contracts = await contractService.list();
+    return { count: contracts.length, modes: contractService.MODES, contracts };
+}
+
+async function getContract({ id, include_document }) {
+    return conErrorDeContrato(async () => {
+        const contract = (await contractService.list()).find((c) => c.id === String(id));
+        if (!contract) throw notFound(`Contract ${id} not found`);
+        if (!include_document) return contract;
+        return { ...contract, document: (await contractService.getSource(id)).document };
+    });
+}
+
+async function createContract(args = {}, { source } = {}) {
+    return conErrorDeContrato(async () => {
+        const content = await contenidoDeContrato(args);
+        const contract = await contractService.create({
+            name: args.name,
+            content,
+            mode: args.mode || 'report',
+            base_path: args.base_path || '',
+            validate_responses: args.validate_responses !== false
+        });
+        anotar(source, `contract ${contract.name} added in mode ${contract.mode}`);
+        return { created: true, contract };
+    });
+}
+
+async function updateContract(id, args = {}, { source } = {}) {
+    return conErrorDeContrato(async () => {
+        const changes = { ...args };
+        if (args.content !== undefined || args.url !== undefined) changes.content = await contenidoDeContrato(args);
+        delete changes.url;
+        const contract = await contractService.update(id, changes);
+        anotar(source, `contract ${contract.name} updated (mode ${contract.mode})`);
+        return { updated: true, contract };
+    });
+}
+
+async function deleteContract(id, { source } = {}) {
+    return conErrorDeContrato(async () => {
+        const result = await contractService.remove(id);
+        anotar(source, `contract ${id} deleted`);
+        return result;
+    });
+}
+
+async function validateAgainstContract(args = {}) {
+    return conErrorDeContrato(async () => contractService.dryRun(args));
+}
+
+function exigirSesion(id) {
+    if (id === undefined || id === null || String(id).trim() === '') throw invalid('session is required');
+    return sessionService.normalize(id);
+}
+
+function listSessions() {
+    const sessions = sessionService.list();
+    return { header: 'X-Mock-Session', count: sessions.length, sessions };
+}
+
+function getSession({ id }) {
+    const session = sessionService.describe(exigirSesion(id));
+    if (!session) throw notFound(`Session "${id}" has not been seen`);
+    return session;
+}
+
+function resetSession({ id }, { source } = {}) {
+    const session = exigirSesion(id);
+    const existed = sessionService.reset(session);
+    anotar(source, `session ${session} reset`);
+    return { reset: existed, session };
+}
+
+function deleteSession({ id }, { source } = {}) {
+    const session = exigirSesion(id);
+    const existed = sessionService.remove(session);
+    anotar(source, `session ${session} deleted`);
+    return { deleted: existed, session };
+}
+
+function resetEverything({ source } = {}) {
+    const sessions = sessionService.resetAll();
+    anotar(source, 'every session, scenario counter and store reset');
+    return { reset: true, sessions_cleared: sessions };
+}
+
+async function setSessionRoutesActive({ session: id, active, exclusive = false, ...selector }, { source } = {}) {
+    const session = exigirSesion(id);
+    if (active === undefined) throw invalid('active is required');
+    const objetivo = await resolverRutas(selector);
+    sessionService.setOverrides(session, objetivo.map(r => r.id), active);
+
+    let apagadas = [];
+    if (active && exclusive) {
+        const overrides = sessionService.overridesOf(session);
+        const seleccionadas = new Set(objetivo.map(r => r.id));
+        const compiten = (await routesService.listRoutes({})).filter(otra =>
+            !seleccionadas.has(otra.id)
+            && sessionService.isActive(otra, overrides)
+            && objetivo.some(elegida => mismaPeticion(elegida, otra)));
+        sessionService.setOverrides(session, compiten.map(r => r.id), false);
+        apagadas = compiten.map(r => ({ id: r.id, method: r.tipo, path: r.ruta }));
+    }
+
+    anotar(source, `${objetivo.length} routes ${active ? 'enabled' : 'disabled'} in session ${session}`
+        + (apagadas.length ? `, ${apagadas.length} disabled there for colliding with them` : ''));
+    return {
+        session,
+        updated: objetivo.length,
+        active: !!active,
+        routes: objetivo.map(r => ({ id: r.id, method: r.tipo, path: r.ruta })),
+        deactivated: apagadas
+    };
+}
+
+function clearSessionRoutes({ session: id }, { source } = {}) {
+    const session = exigirSesion(id);
+    const cleared = sessionService.clearOverrides(session);
+    anotar(source, `route overrides of session ${session} cleared`);
+    return { session, cleared };
+}
+
+function getSessionStore({ session: id }) {
+    const session = exigirSesion(id);
+    return { session, store: sessionService.storeOf(session) };
+}
+
+function setSessionStore({ session: id, values, collections }, { source } = {}) {
+    const session = exigirSesion(id);
+    const store = { values: values || {}, collections: {} };
+    for (const [name, value] of Object.entries(collections || {})) {
+        const items = Array.isArray(value) ? value : (value && Array.isArray(value.items) ? value.items : []);
+        let seq = value && Number.isInteger(value.seq) ? value.seq : 0;
+        const conId = items.map(item => {
+            if (item && item.id !== undefined && item.id !== null) {
+                if (typeof item.id === 'number' && item.id > seq) seq = item.id;
+                return item;
+            }
+            seq += 1;
+            return { ...item, id: seq };
+        });
+        store.collections[name] = { seq, items: conId };
+    }
+    try {
+        sessionService.replaceStore(session, store);
+    } catch (e) {
+        throw invalid(e.message);
+    }
+    anotar(source, `store of session ${session} replaced`);
+    return { session, store: sessionService.storeOf(session) };
+}
+
+function setSessionStoreValue({ session: id, key, value }, { source } = {}) {
+    const session = exigirSesion(id);
+    if (!key) throw invalid('key is required');
+    try {
+        sessionService.setValue(session, key, value === undefined ? null : value);
+    } catch (e) {
+        throw invalid(e.message);
+    }
+    anotar(source, `store value ${key} set in session ${session}`);
+    return { session, key, value: value === undefined ? null : value };
+}
+
+function deleteSessionStoreValue({ session: id, key }, { source } = {}) {
+    const session = exigirSesion(id);
+    const deleted = sessionService.deleteValue(session, key);
+    anotar(source, `store value ${key} deleted in session ${session}`);
+    return { session, key, deleted };
+}
+
+function clearSessionStore({ session: id }, { source } = {}) {
+    const session = exigirSesion(id);
+    sessionService.clearStore(session);
+    anotar(source, `store of session ${session} cleared`);
+    return { session, cleared: true };
 }
 
 async function setRouteFaults(id, args, { source } = {}) {
@@ -904,7 +1235,8 @@ async function verifyCalls(args = {}) {
         method: args.method,
         status: args.status,
         bodyContains: args.body_contains,
-        since: args.since_ms
+        since: args.since_ms,
+        session: args.session
     }, {
         times: args.times,
         atLeast: args.at_least,
@@ -928,7 +1260,8 @@ function toLogFilters(args = {}) {
         search: args.search,
         routeId: args.route_id,
         minDuration: args.min_duration,
-        traceId: args.trace_id
+        traceId: args.trace_id,
+        session: args.session
     };
 }
 
@@ -1408,6 +1741,38 @@ module.exports = {
     setRouteSequence,
     resetRouteSequence,
     listScenarios,
+    importTraffic,
+    mocksDirStatus,
+    httpsStatus,
+    configureHttps,
+    createHttpsCa,
+    deleteHttpsCa,
+    issueHttpsCertificate,
+    uploadHttpsCertificate,
+    deleteHttpsCertificate,
+    downloadHttps,
+    syncMocksDir,
+    setRouteCallbacks,
+    listCallbacks,
+    cancelCallbacks,
+    listContracts,
+    getContract,
+    createContract,
+    updateContract,
+    deleteContract,
+    validateAgainstContract,
+    listSessions,
+    getSession,
+    resetSession,
+    deleteSession,
+    resetEverything,
+    setSessionRoutesActive,
+    clearSessionRoutes,
+    getSessionStore,
+    setSessionStore,
+    setSessionStoreValue,
+    deleteSessionStoreValue,
+    clearSessionStore,
     setRouteFaults,
     setRouteRecording,
 

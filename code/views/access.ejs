@@ -79,6 +79,9 @@
         <% if (error) { %>
             <div class="error" role="alert"><%= __('access.wrong') %></div>
         <% } %>
+        <% if (typeof bloqueado !== 'undefined' && bloqueado) { %>
+            <div class="error" role="alert"><%= __('access.tooMany', { minutes: bloqueado }) %></div>
+        <% } %>
         <label for="access-key"><%= __('access.keyLabel') %></label>
         <input id="access-key" name="key" type="password" autocomplete="current-password" required autofocus>
         <input type="hidden" name="next" value="<%= siguiente %>">

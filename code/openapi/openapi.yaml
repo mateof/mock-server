@@ -91,6 +91,24 @@ tags:
     description: What actually arrived and what was answered, with the full story of a single request.
   - name: Testing
     description: Assertions over recorded traffic, held requests and calling a route through the server.
+  - name: Contracts
+    description: |
+      OpenAPI documents the server checks traffic against. In `report` mode a request or response that
+      breaks the contract is flagged in the trace, the log and the X-Mock-Contract header but answered as
+      usual; in `enforce` mode a request that breaks it gets the 400 the real API would give. Responses are
+      only ever flagged. A route with `contract_validation: off`, or a request with `X-Mock-Contract: off`,
+      is not checked, for trying things the contract does not allow.
+  - name: HTTPS
+    description: |
+      An HTTPS listener next to the HTTP one, with certificates from a local CA the server creates (as mkcert
+      does) or one of your own. Trust the CA once on each device and every certificate it issues is valid
+      there. MOCK_SERVER_HTTPS_PORT turns it on from the environment.
+  - name: Sessions
+    description: |
+      Requests that carry an `X-Mock-Session` header get their own scenario counters, their own set of
+      active routes and their own `ms.store`, so tests running in parallel against one server do not
+      step on each other. Requests without the header use the session `default`, which behaves as the
+      server always did. Idle sessions expire after MOCK_SERVER_SESSION_TTL_MINUTES (60 by default).
   - name: WebSocket
     description: Clients connected to WebSocket routes.
   - name: Validation
@@ -1085,6 +1103,53 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Unprocessable' }
 
+  /routes/{id}/callbacks:
+    parameters:
+      - $ref: '#/components/parameters/RouteId'
+    put:
+      tags: [Route behaviour]
+      summary: Replace the callbacks of a route
+      description: |
+        Requests the route makes on its own after answering, as a payment provider calls back to
+        confirm. URL, header values and body accept `{{...}}` placeholders (the request as
+        `{{body.x}}`, `{{query.x}}`, `{{params.x}}`, `{{headers.x}}`, and the answer that was sent as
+        `{{response.status}}` and `{{response.body.x}}`) and `${VARIABLES}` from the active
+        environment. `when` is a criteria expression deciding whether to send it. Failed attempts
+        (network error or 5xx) are retried `retries` times. An empty array removes them all.
+      operationId: setRouteCallbacks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [callbacks]
+              properties:
+                callbacks:
+                  type: array
+                  items: { $ref: '#/components/schemas/CallbackInput' }
+            examples:
+              payment:
+                summary: Confirm a payment three seconds after it is created
+                value:
+                  callbacks:
+                    - name: confirmation
+                      url: '${APP_URL}/webhooks/payments'
+                      delay_ms: 3000
+                      body: '{"paymentId": {{response.body.id}}, "status": "CONFIRMED"}'
+      responses:
+        '200':
+          description: Applied
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated: { type: boolean }
+                  route: { $ref: '#/components/schemas/RouteDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   # ===== TAGS =====
 
   /tags:
@@ -1402,6 +1467,7 @@ paths:
         - $ref: '#/components/parameters/LogRouteId'
         - $ref: '#/components/parameters/LogTraceId'
         - $ref: '#/components/parameters/LogMinDuration'
+        - $ref: '#/components/parameters/LogSession'
         - name: limit
           in: query
           description: Entries to return, 100 by default, 1000 max.
@@ -1465,6 +1531,7 @@ paths:
         - $ref: '#/components/parameters/LogRouteId'
         - $ref: '#/components/parameters/LogTraceId'
         - $ref: '#/components/parameters/LogMinDuration'
+        - $ref: '#/components/parameters/LogSession'
       responses:
         '200':
           description: Summary
@@ -1605,6 +1672,7 @@ paths:
                 status: { type: string, description: 'Exact code (404) or family (2xx) of the answer' }
                 body_contains: { type: string }
                 since_ms: { type: integer, format: int64 }
+                session: { type: string, description: 'Only calls made with this X-Mock-Session, so parallel tests each check their own' }
                 times: { type: integer, description: Expect exactly this many }
                 at_least: { type: integer }
                 at_most: { type: integer }
@@ -1623,8 +1691,13 @@ paths:
     get:
       tags: [Testing]
       summary: Scenarios in progress
-      description: How many calls each stateful route has served so far.
+      description: How many calls each stateful route has served so far, in one session.
       operationId: listScenarios
+      parameters:
+        - name: session
+          in: query
+          description: Session to read. Without it, the default session.
+          schema: { type: string }
       responses:
         '200':
           description: Counters
@@ -1633,6 +1706,7 @@ paths:
               schema:
                 type: object
                 properties:
+                  session: { type: string }
                   count: { type: integer }
                   scenarios:
                     type: array
@@ -1646,7 +1720,7 @@ paths:
     post:
       tags: [Testing]
       summary: Restart scenarios
-      description: Without a body, every scenario goes back to its first step. With `id`, only that route's.
+      description: Without a body, every scenario goes back to its first step, in every session. With `id`, only that route's; with `session`, only in that session.
       operationId: resetScenarios
       requestBody:
         content:
@@ -1655,12 +1729,703 @@ paths:
               type: object
               properties:
                 id: { type: integer }
+                session: { type: string }
       responses:
         '200':
           description: Scenarios reset
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ScenarioReset' }
+
+  /contracts:
+    get:
+      tags: [Contracts]
+      summary: Contracts and how strictly each one is applied
+      operationId: listContracts
+      responses:
+        '200':
+          description: Contracts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: { type: integer }
+                  modes: { type: array, items: { type: string } }
+                  contracts:
+                    type: array
+                    items: { $ref: '#/components/schemas/Contract' }
+    post:
+      tags: [Contracts]
+      summary: Add a contract
+      description: Give the document itself in `content` (JSON or YAML, OpenAPI 3.0, 3.1 or Swagger 2.0) or a `url` to download it from. External references are bundled into it.
+      operationId: createContract
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContractInput' }
+      responses:
+        '201':
+          description: Added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created: { type: boolean }
+                  contract: { $ref: '#/components/schemas/Contract' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /contracts/validate:
+    post:
+      tags: [Contracts]
+      summary: Check a request and a response against the active contracts, without sending anything
+      operationId: validateAgainstContract
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, path]
+              properties:
+                method: { type: string }
+                path: { type: string, description: 'Full path, as the server would receive it' }
+                headers: { type: object, additionalProperties: { type: string } }
+                query: { type: object, additionalProperties: true }
+                body: { description: 'Request body, any JSON value' }
+                status: { type: integer, description: Also check a response with this status }
+                response: { description: Response body to check }
+                response_content_type: { type: string, default: application/json }
+      responses:
+        '200':
+          description: What the contract says about it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  matched: { type: boolean }
+                  contract: { type: string }
+                  operation: { type: string }
+                  mode: { type: string }
+                  would_block: { type: boolean }
+                  request:
+                    type: object
+                    properties:
+                      valid: { type: boolean }
+                      violations: { type: array, items: { $ref: '#/components/schemas/ContractViolation' } }
+                  response:
+                    type: object
+                    properties:
+                      valid: { type: boolean }
+                      violations: { type: array, items: { $ref: '#/components/schemas/ContractViolation' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /contracts/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Contracts]
+      summary: One contract
+      operationId: getContract
+      parameters:
+        - name: include_document
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: The contract
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contract' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Contracts]
+      summary: Change a contract's mode, prefix or document
+      operationId: updateContract
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContractInput' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated: { type: boolean }
+                  contract: { $ref: '#/components/schemas/Contract' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Contracts]
+      summary: Remove a contract
+      operationId: deleteContract
+      responses:
+        '200':
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean }
+                  id: { type: string }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /reset:
+    post:
+      tags: [Sessions]
+      summary: Reset everything
+      description: Forgets every session, every scenario counter and every store. Routes and their configuration are not touched.
+      operationId: resetEverything
+      responses:
+        '200':
+          description: Reset
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reset: { type: boolean }
+                  sessions_cleared: { type: integer }
+
+  /sessions:
+    get:
+      tags: [Sessions]
+      summary: Sessions seen recently
+      operationId: listSessions
+      responses:
+        '200':
+          description: Sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  header: { type: string, example: X-Mock-Session }
+                  count: { type: integer }
+                  sessions:
+                    type: array
+                    items: { $ref: '#/components/schemas/SessionSummary' }
+
+  /sessions/{id}:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [Sessions]
+      summary: One session, with its counters, route overrides and store
+      operationId: getSession
+      responses:
+        '200':
+          description: The session
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Sessions]
+      summary: Forget a session
+      operationId: deleteSession
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean }
+                  session: { type: string }
+
+  /sessions/{id}/reset:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    post:
+      tags: [Sessions]
+      summary: Start a session over
+      description: Clears its scenario counters, its route overrides and its store. What a test calls in its setup.
+      operationId: resetSession
+      responses:
+        '200':
+          description: Reset
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reset: { type: boolean, description: False when the session had not been seen }
+                  session: { type: string }
+
+  /sessions/{id}/routes/activate:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    post:
+      tags: [Sessions]
+      summary: Turn routes on for one session only
+      description: |
+        Same selector and `exclusive` as `/routes/activate`, but the change is seen only by requests
+        carrying this session. Everyone else keeps the routes as they are configured.
+      operationId: activateSessionRoutes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/RouteSelector'
+                - type: object
+                  properties:
+                    exclusive: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Overrides applied
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionRoutesResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /sessions/{id}/routes/deactivate:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    post:
+      tags: [Sessions]
+      summary: Turn routes off for one session only
+      operationId: deactivateSessionRoutes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RouteSelector' }
+      responses:
+        '200':
+          description: Overrides applied
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionRoutesResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /sessions/{id}/routes:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    delete:
+      tags: [Sessions]
+      summary: Drop the session's route overrides
+      description: The session goes back to seeing the routes as they are configured.
+      operationId: clearSessionRoutes
+      responses:
+        '200':
+          description: Cleared
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: string }
+                  cleared: { type: integer }
+
+  /sessions/{id}/store:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [Sessions]
+      summary: Read the session's store
+      description: What scripts keep with `ms.store`, as values and named collections.
+      operationId: getSessionStore
+      responses:
+        '200':
+          description: The store
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: string }
+                  store: { $ref: '#/components/schemas/SessionStore' }
+    put:
+      tags: [Sessions]
+      summary: Replace the session's store
+      description: |
+        Seeds the data a test starts from. A collection can be given as a plain list; items without
+        `id` get the next number, which is what `insert` would have given them.
+      operationId: setSessionStore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                values: { type: object, additionalProperties: true }
+                collections:
+                  type: object
+                  additionalProperties:
+                    type: array
+                    items: { type: object, additionalProperties: true }
+            examples:
+              seed:
+                summary: Two orders to start from
+                value: { collections: { orders: [{ state: paid }, { state: pending }] } }
+      responses:
+        '200':
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: string }
+                  store: { $ref: '#/components/schemas/SessionStore' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      tags: [Sessions]
+      summary: Empty the session's store
+      operationId: clearSessionStore
+      responses:
+        '200':
+          description: Emptied
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: string }
+                  cleared: { type: boolean }
+
+  /sessions/{id}/store/{key}:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - name: key
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [Sessions]
+      summary: Set one value of the store
+      operationId: setSessionStoreValue
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                value: { description: Any JSON value }
+      responses:
+        '200':
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: string }
+                  key: { type: string }
+                  value: {}
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      tags: [Sessions]
+      summary: Delete one value of the store
+      operationId: deleteSessionStoreValue
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: string }
+                  key: { type: string }
+                  deleted: { type: boolean }
+
+  /import/traffic:
+    post:
+      tags: [Routes]
+      summary: Turn recorded traffic into mocks
+      description: |
+        Takes a HAR file (DevTools, Charles, Proxyman...), a Postman collection v2.x or a curl command
+        and creates a mock route per method and path. HAR keeps the latest answer of each one and
+        skips static files unless told otherwise; Postman uses the saved examples (a 2xx one when there
+        is one) and turns `:id` and `{{id}}` segments into regex routes; curl gives the route skeleton,
+        with the answer in `response`. With `dry_run` nothing is saved.
+      operationId: importTraffic
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { description: 'The HAR or Postman JSON (as text or object), or the curl command' }
+                format: { type: string, enum: [auto, har, postman, curl], default: auto }
+                mode: { type: string, enum: [update, skip], default: update, description: What to do with a route that already answers that method and path }
+                activate: { type: boolean, default: true }
+                tag: { type: string, description: 'Tag for the new routes. Default imported-<format>; empty for none' }
+                host: { type: string, description: 'HAR only: keep requests to this host' }
+                path_prefix: { type: string, description: 'HAR only: keep paths that start with this' }
+                exclude_static: { type: boolean, default: true, description: 'HAR only: skip scripts, styles, images and fonts' }
+                include_without_examples: { type: boolean, default: false, description: 'Postman only: also requests without a saved example, answering {}' }
+                response: { description: 'curl only: the body the new route answers' }
+                status: { type: integer, description: 'curl only: its status code' }
+                dry_run: { type: boolean, default: false }
+      responses:
+        '200':
+          description: What was imported, updated or skipped, and why
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  format: { type: string }
+                  dry_run: { type: boolean }
+                  examined: { type: integer }
+                  created: { type: integer }
+                  updated: { type: integer }
+                  skipped: { type: integer }
+                  would_import: { type: integer }
+                  results:
+                    type: array
+                    items: { type: object, additionalProperties: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /https:
+    get:
+      tags: [HTTPS]
+      summary: HTTPS listener, local CA and certificate
+      operationId: httpsStatus
+      responses:
+        '200':
+          description: State, with what needs attention in `warnings`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HttpsStatus' }
+    put:
+      tags: [HTTPS]
+      summary: Turn HTTPS on or off, or move it to another port
+      operationId: configureHttps
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                port: { type: integer, minimum: 1, maximum: 65535, default: 3443 }
+      responses:
+        '200':
+          description: State after the change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HttpsStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /https/ca:
+    post:
+      tags: [HTTPS]
+      summary: Create the local CA
+      description: A root certificate valid for ten years. Its key never leaves the server. Replacing it means trusting the new one again on every device.
+      operationId: createHttpsCa
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                days: { type: integer }
+                replace: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HttpsStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      tags: [HTTPS]
+      summary: Delete the local CA
+      description: The certificate it issued keeps working until it expires, but no new one can be issued.
+      operationId: deleteHttpsCa
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HttpsStatus' }
+
+  /https/certificate:
+    post:
+      tags: [HTTPS]
+      summary: Issue the server certificate with the local CA
+      description: |
+        For the names and addresses given, or by default for localhost, this machine's name and every
+        address it has on the network. Valid for 825 days, the most iOS accepts. It replaces the current
+        certificate without restarting the listener.
+      operationId: issueHttpsCertificate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                hosts: { type: array, items: { type: string } }
+                days: { type: integer, maximum: 825 }
+      responses:
+        '200':
+          description: Issued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HttpsStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    put:
+      tags: [HTTPS]
+      summary: Use your own certificate
+      description: PEM certificate (with its chain after it) and key, or a PKCS#12 file in base64 with its password.
+      operationId: uploadHttpsCertificate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cert: { type: string }
+                key: { type: string }
+                pfx: { type: string, description: 'PKCS#12 (.p12 / .pfx) in base64' }
+                password: { type: string }
+      responses:
+        '200':
+          description: Installed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HttpsStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      tags: [HTTPS]
+      summary: Remove the certificate
+      description: The HTTPS listener stops until there is a certificate again.
+      operationId: deleteHttpsCertificate
+      responses:
+        '200':
+          description: Removed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HttpsStatus' }
+
+  /https/download/{name}:
+    get:
+      tags: [HTTPS]
+      summary: Download the CA or the certificate
+      description: |
+        `ca.pem`, `ca.cer` (DER, for Windows and Android) and `ca.mobileconfig` (an iOS profile) are what a
+        device needs to trust the CA. `certificate.pem`, `fullchain.pem`, `key.pem` and `bundle.p12`
+        (`?password=`) are the server's own certificate, to reuse elsewhere. The CA key is never offered.
+      operationId: downloadHttps
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string, enum: [ca.pem, ca.cer, ca.mobileconfig, certificate.pem, fullchain.pem, key.pem, bundle.p12] }
+        - name: password
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: The file
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /mocks-dir:
+    get:
+      tags: [Routes]
+      summary: State of the mocks folder
+      description: |
+        With MOCK_SERVER_MOCKS_DIR set, every JSON or YAML file in that folder describes routes, with the
+        same fields as `POST /routes` plus `sequence`, `callbacks` and `docs`. The folder is the source of
+        truth for those routes: they are updated when the file changes and removed when it goes away. The
+        server never writes to the folder. Routes created by hand are never touched.
+      operationId: mocksDirStatus
+      responses:
+        '200':
+          description: State
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MocksDirStatus' }
+
+  /mocks-dir/sync:
+    post:
+      tags: [Routes]
+      summary: Read the mocks folder now
+      description: Changes are picked up on their own; this is for when the folder lives somewhere that does not report them.
+      operationId: syncMocksDir
+      responses:
+        '200':
+          description: State after the sync
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MocksDirStatus' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /callbacks:
+    get:
+      tags: [Testing]
+      summary: Callbacks waiting to be sent, and the ones sent recently
+      operationId: listCallbacks
+      parameters:
+        - name: route_id
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Callbacks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pending_count: { type: integer }
+                  pending:
+                    type: array
+                    items: { $ref: '#/components/schemas/CallbackDelivery' }
+                  recent:
+                    type: array
+                    items: { $ref: '#/components/schemas/CallbackDelivery' }
+
+  /callbacks/cancel:
+    post:
+      tags: [Testing]
+      summary: Cancel pending callbacks
+      description: With `id`, only that one; without it, every pending callback.
+      operationId: cancelCallbacks
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id: { type: string }
+      responses:
+        '200':
+          description: Cancelled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cancelled: { type: integer }
 
   /waiting:
     get:
@@ -1979,6 +2744,17 @@ components:
       in: query
       description: Only entries slower than this, in milliseconds.
       schema: { type: integer }
+    LogSession:
+      name: session
+      in: query
+      description: Only the traffic of one session (the X-Mock-Session header). `default` is the traffic sent without it.
+      schema: { type: string }
+    SessionId:
+      name: id
+      in: path
+      required: true
+      description: Session id, as sent in the X-Mock-Session header. `default` is the session of requests sent without it.
+      schema: { type: string }
 
   responses:
     BadRequest:
@@ -2015,6 +2791,180 @@ components:
         error: Route 42 not found
         code: not_found
 
+    HttpsCertificate:
+      type: object
+      nullable: true
+      properties:
+        subject: { type: string }
+        issuer: { type: string }
+        names: { type: array, items: { type: string } }
+        valid_from: { type: string, format: date-time }
+        valid_to: { type: string, format: date-time }
+        expired: { type: boolean }
+        days_left: { type: integer }
+        sha256: { type: string }
+        self_signed: { type: boolean }
+        source: { type: string, enum: [issued, custom] }
+    HttpsStatus:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        port: { type: integer }
+        managed_by_env: { type: boolean }
+        listening: { type: boolean }
+        listening_port: { type: integer, nullable: true }
+        error: { type: string, nullable: true }
+        urls: { type: array, items: { type: string } }
+        ca: { $ref: '#/components/schemas/HttpsCertificate' }
+        certificate: { $ref: '#/components/schemas/HttpsCertificate' }
+        suggested_hosts: { type: array, items: { type: string } }
+        warnings:
+          type: array
+          items: { type: string }
+          description: 'no_ca, no_certificate, expired, expires_soon, ca_deleted or missing_addresses:<ip,...> (addresses of this machine the certificate does not cover)'
+    MocksDirStatus:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        dir: { type: string, nullable: true }
+        last_sync: { type: string, format: date-time, nullable: true }
+        files:
+          type: array
+          items:
+            type: object
+            properties:
+              file: { type: string }
+              routes: { type: integer }
+              error: { type: string, nullable: true, description: 'Why the file could not be read. Its routes are kept as they were' }
+        conflicts: { type: array, items: { type: string } }
+        removed_last_sync: { type: integer }
+    CallbackInput:
+      type: object
+      required: [url]
+      properties:
+        name: { type: string }
+        active: { type: boolean, default: true }
+        method: { type: string, enum: [GET, POST, PUT, PATCH, DELETE], default: POST }
+        url: { type: string, description: 'http(s) URL. Placeholders and ${VARIABLES} allowed' }
+        headers:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              value: { type: string }
+        body: { type: string, description: 'Placeholders allowed. JSON bodies get content-type application/json' }
+        delay_ms: { type: integer, minimum: 0, maximum: 3600000, default: 0 }
+        timeout_ms: { type: integer, minimum: 100, maximum: 120000, default: 10000 }
+        retries: { type: integer, minimum: 0, maximum: 10, default: 0 }
+        retry_delay_ms: { type: integer, minimum: 0, default: 1000 }
+        when: { type: string, description: 'Criteria expression. The callback is only sent when it is true' }
+    CallbackDelivery:
+      type: object
+      properties:
+        id: { type: string }
+        route_id: { type: integer }
+        name: { type: string, nullable: true }
+        method: { type: string }
+        url: { type: string }
+        state: { type: string, enum: [pending, sending, delivered, failed, cancelled] }
+        status: { type: integer, nullable: true }
+        error: { type: string, nullable: true }
+        attempts: { type: integer }
+        session: { type: string }
+        trace_id: { type: string, nullable: true, description: The request that caused it }
+        scheduled_at: { type: string, format: date-time }
+        due_at: { type: string, format: date-time }
+        sent_at: { type: string, format: date-time }
+        request_body: { type: string, nullable: true }
+        response_body: { type: string, nullable: true }
+    ContractViolation:
+      type: object
+      properties:
+        where: { type: string, example: body }
+        path: { type: string, example: /items/0/price }
+        message: { type: string }
+    ContractInput:
+      type: object
+      properties:
+        name: { type: string }
+        content: { type: string, description: 'The OpenAPI document, JSON or YAML' }
+        url: { type: string, description: 'Where to download the document from, instead of content' }
+        mode: { type: string, enum: [off, report, enforce], default: report }
+        base_path: { type: string, description: 'Prefix of the paths. Taken from servers[0].url (or basePath in Swagger 2) when not given' }
+        validate_responses: { type: boolean, default: true }
+    Contract:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        mode: { type: string, enum: [off, report, enforce] }
+        validate_responses: { type: boolean }
+        base_path: { type: string }
+        title: { type: string }
+        version: { type: string }
+        format: { type: string, example: OpenAPI 3.0.3 }
+        operations: { type: integer }
+        error: { type: string, nullable: true, description: Why the stored document could not be loaded }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        document: { type: object, description: Only with include_document }
+    SessionSummary:
+      type: object
+      properties:
+        id: { type: string }
+        created_at: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }
+        requests: { type: integer }
+        counters: { type: integer, description: Routes with a scenario counter in this session }
+        overrides: { type: integer, description: Routes turned on or off for this session only }
+        store_keys: { type: integer }
+        collections: { type: integer }
+    SessionStore:
+      type: object
+      properties:
+        values: { type: object, additionalProperties: true }
+        collections:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              seq: { type: integer, description: Last id handed out by insert }
+              items:
+                type: array
+                items: { type: object, additionalProperties: true }
+    SessionDetail:
+      allOf:
+        - $ref: '#/components/schemas/SessionSummary'
+        - type: object
+          properties:
+            scenario_counters:
+              type: array
+              items:
+                type: object
+                properties:
+                  route_id: { type: integer }
+                  calls: { type: integer }
+            route_overrides:
+              type: array
+              items:
+                type: object
+                properties:
+                  route_id: { type: integer }
+                  active: { type: boolean }
+            store: { $ref: '#/components/schemas/SessionStore' }
+    SessionRoutesResult:
+      type: object
+      properties:
+        session: { type: string }
+        updated: { type: integer }
+        active: { type: boolean }
+        routes:
+          type: array
+          items: { type: object, additionalProperties: true }
+        deactivated:
+          type: array
+          items: { type: object, additionalProperties: true }
     AuthState:
       type: object
       properties:
@@ -2176,6 +3126,9 @@ components:
         is_regex: { type: boolean }
         active: { type: boolean }
         wait_mode: { type: boolean }
+        wait_timeout_ms: { type: integer, description: 'Active wait releases on its own after this many ms. 0 uses the server default' }
+        source_file: { type: string, nullable: true, description: 'File of the mocks folder this route comes from. The folder wins: editing the file overwrites it' }
+        contract_validation: { type: string, enum: [inherit, off] }
         order: { type: integer, description: 'Lower wins when several routes match' }
         tags:
           type: array
@@ -2242,6 +3195,9 @@ components:
             graphql_operations:
               type: array
               items: { type: object }
+            callbacks:
+              type: array
+              items: { $ref: '#/components/schemas/CallbackInput' }
             websocket_messages:
               type: array
               items: { type: object }
@@ -2258,6 +3214,16 @@ components:
         is_regex: { type: boolean }
         active: { type: boolean }
         wait_mode: { type: boolean, description: 'Hold the request until it is released' }
+        wait_timeout_ms:
+          type: integer
+          minimum: 0
+          description: >-
+            With active wait, release the request on its own after this many ms, with the
+            response it was going to send. 0 uses MOCK_SERVER_WAIT_TIMEOUT_MS, which is no limit unless set.
+        contract_validation:
+          type: string
+          enum: [inherit, off]
+          description: "`off` exempts the route from contract validation, to try things the contract does not allow. `inherit` follows the contract's mode."
         custom_headers:
           type: array
           items: { $ref: '#/components/schemas/HeaderRule' }
@@ -2321,6 +3287,8 @@ components:
         is_regex: { type: boolean }
         active: { type: boolean }
         wait_mode: { type: boolean }
+        wait_timeout_ms: { type: integer, minimum: 0 }
+        contract_validation: { type: string, enum: [inherit, off] }
         operation_id: { type: string }
         summary: { type: string }
         description: { type: string }

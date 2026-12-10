@@ -43,18 +43,9 @@ describe('script-runner.service', () => {
             expect(result.error).toMatch(/sintaxis/i);
         });
 
-        it('rechaza los patrones peligrosos e indica cuál', () => {
-            const casos = [
-                ["require('fs')", 'require'],
-                ['process.exit(1)', 'process'],
-                ["({}).constructor.constructor('return 1')()", 'constructor'],
-                ['obj.__proto__ = {}', '__proto__'],
-                ['eval("1+1")', 'eval']
-            ];
-            for (const [script, esperado] of casos) {
-                const result = validateScript(script);
-                expect(result.valid).toBe(false);
-                expect(result.error.toLowerCase()).toContain(esperado.toLowerCase());
+        it('acepta JavaScript legítimo que la antigua lista negra rechazaba', () => {
+            for (const script of ['const copia = Array.prototype.slice.call([1, 2]);', 'const esObjeto = ({}).constructor === Object;', 'eval("1+1")']) {
+                expect(validateScript(script).valid).toBe(true);
             }
         });
 
@@ -237,11 +228,34 @@ describe('script-runner.service', () => {
             expect(outcome.error).toMatch(/timed out|timeout/i);
         });
 
-        it('rechaza el script prohibido antes de ejecutarlo', () => {
+        it('un require falla dentro del sandbox, sin tocar el disco del servidor', () => {
             const outcome = runRequestScript("require('fs').writeFileSync('/tmp/x','x');", requestCtx());
 
             expect(outcome.success).toBe(false);
             expect(outcome.error).toMatch(/require/);
+        });
+
+        it('escapar por constructor.constructor no llega al proceso del servidor', () => {
+            const outcome = runRequestScript(
+                "ms.variables.set('fuera', this.constructor.constructor('return typeof process + typeof require')());",
+                requestCtx()
+            );
+
+            expect(outcome.success).toBe(true);
+            expect(outcome.result.vars.fuera).toBe('undefinedundefined');
+        });
+
+        it('un script que agota la memoria se corta sin tumbar el servidor', () => {
+            const outcome = runRequestScript("const a = []; while (true) a.push('x'.repeat(100000));", requestCtx());
+
+            expect(outcome.success).toBe(false);
+            expect(outcome.error).toMatch(/memory|timed out/);
+        });
+
+        it('ms.respond cuenta aunque el script lo envuelva en try/catch', () => {
+            const outcome = runRequestScript("try { ms.respond(418, { tea: true }); } catch (e) {}", requestCtx());
+
+            expect(outcome.shortCircuit).toEqual({ code: 418, body: { tea: true }, headers: {} });
         });
 
         it('no expone require ni process dentro del sandbox', () => {
@@ -423,5 +437,61 @@ describe('script de respuesta: leer la petición', () => {
             { status: 200, headers: {}, bodyText: '{\n  "a": 1\n}', request: {} });
 
         expect(salida.result.body.changed).toBe(false);
+    });
+});
+
+describe('ms.store: datos que duran entre peticiones', () => {
+    const sessions = require('../../services/session.service');
+    const peticion = (session, extra = {}) => ({ method: 'POST', path: '/orders', headers: {}, query: {}, bodyText: '', vars: {}, session, ...extra });
+    beforeEach(() => sessions.resetAll());
+
+    test('lo que guarda una petición lo lee la siguiente de la misma sesión', () => {
+        runRequestScript("ms.store.set('token', { value: 'abc' });", peticion('s1'));
+        const lectura = runRequestScript("ms.variables.set('t', ms.store.get('token').value);", peticion('s1'));
+        expect(lectura.result.vars.t).toBe('abc');
+    });
+
+    test('otra sesión no ve el almacén de la primera', () => {
+        runRequestScript("ms.store.set('token', 'abc');", peticion('s1'));
+        const otra = runRequestScript("ms.variables.set('t', String(ms.store.get('token')));", peticion('s2'));
+        expect(otra.result.vars.t).toBe('null');
+    });
+
+    test('una colección hace de CRUD: insertar da id, actualizar mezcla, borrar quita', () => {
+        const alta = runRequestScript(
+            "const o = ms.store.collection('orders').insert({ state: 'pending' }); ms.respond(201, o);",
+            peticion('crud')
+        );
+        expect(alta.shortCircuit.body).toEqual({ state: 'pending', id: 1 });
+
+        runRequestScript("ms.store.collection('orders').insert({ state: 'paid' });", peticion('crud'));
+        runRequestScript("ms.store.collection('orders').update(1, { state: 'shipped', id: 99 });", peticion('crud'));
+        runRequestScript("ms.store.collection('orders').remove(2);", peticion('crud'));
+
+        expect(sessions.storeOf('crud').collections.orders.items).toEqual([{ state: 'shipped', id: 1 }]);
+    });
+
+    test('modificar lo que devuelve get no cambia el almacén sin pasar por set o update', () => {
+        runRequestScript("ms.store.collection('o').insert({ n: 1 });", peticion('copia'));
+        runRequestScript("const o = ms.store.collection('o').get(1); o.n = 2;", peticion('copia'));
+        expect(sessions.storeOf('copia').collections.o.items[0].n).toBe(1);
+    });
+
+    test('un id repetido al insertar es un error, no un duplicado silencioso', () => {
+        runRequestScript("ms.store.collection('o').insert({ id: 'a' });", peticion('dup'));
+        const repetido = runRequestScript("ms.store.collection('o').insert({ id: 'a' });", peticion('dup'));
+        expect(repetido.success).toBe(false);
+        expect(repetido.error).toMatch(/already has an item with id a/);
+    });
+
+    test('un script que falla después de escribir no guarda nada: o todo o nada', () => {
+        const fallo = runRequestScript("ms.store.set('a', 1); throw new Error('boom');", peticion('atomico'));
+        expect(fallo.success).toBe(false);
+        expect(sessions.storeOf('atomico').values).toEqual({});
+    });
+
+    test('ms.session dice en qué sesión corre el script', () => {
+        const r = runRequestScript("ms.variables.set('s', ms.session);", peticion('mi-test'));
+        expect(r.result.vars.s).toBe('mi-test');
     });
 });

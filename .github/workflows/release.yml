@@ -232,6 +232,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
+          (cd dist && sha256sum -- * > SHA256SUMS)
           cat > notes.md <<NOTES
           ## Docker
 
@@ -249,7 +250,7 @@ jobs:
           | Linux x64 | \`Mock-Server-${VERSION}-linux-x86_64.AppImage\` |
           | Linux ARM | \`Mock-Server-${VERSION}-linux-arm64.AppImage\` |
 
-          The installers are not signed. On macOS, open the app once from System Settings, Privacy & Security, Open Anyway. On Windows, SmartScreen asks once: More info, Run anyway.
+          The installers are not signed. On macOS, open the app once from System Settings, Privacy & Security, Open Anyway. On Windows, SmartScreen asks once: More info, Run anyway. From then on the desktop app updates itself from the tray, checking every file against the SHA-256 published here.
 
           NOTES
           gh release create "v${VERSION}" dist/* \

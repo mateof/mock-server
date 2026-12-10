@@ -25,6 +25,10 @@ const websocketService = require('./services/websocket.service');
 const mcpService = require('./services/mcp.service');
 const traceService = require('./services/trace.service');
 const accessService = require('./services/access.service');
+const sandboxService = require('./services/sandbox.service');
+const contractService = require('./services/contract.service');
+const mocksDirService = require('./services/mocks-dir.service');
+const httpsService = require('./services/https.service');
 
 // ===== MIDDLEWARES =====
 const routesMiddleware = require('./middlewares/routes.middleware');
@@ -240,6 +244,7 @@ server.on('listening', () => {
 // ============================================
 
 (async () => {
+  await sandboxService.ready();
   console.log('[APP] Inicializando base de datos...');
   await sqliteService.initSql();
   console.log('[APP] Base de datos inicializada');
@@ -247,6 +252,7 @@ server.on('listening', () => {
   // El entorno activo se carga en memoria: la sustitución corre en el camino
   // de respuesta de cada petición y no puede consultar SQLite cada vez
   await environmentService.recargar();
+  await contractService.reload().catch((e) => console.error(`[APP] Contratos: ${e.message}`));
 
   console.log('[APP] Inicializando servicio de auto-importación...');
   await autoImportService.init(sqliteService);
@@ -257,6 +263,17 @@ server.on('listening', () => {
 
   console.log('[APP] Configurando proxy...');
   await proxyMiddleware.configureProxy(app);
+
+  await mocksDirService.start().catch((e) => console.error(`[APP] Carpeta de mocks: ${e.message}`));
+
+  await httpsService.start({
+    app,
+    host,
+    onServer: (servidorSeguro) => {
+      socketService.attach(servidorSeguro);
+      websocketService.attach(servidorSeguro);
+    }
+  }).catch((e) => console.error(`[APP] HTTPS: ${e.message}`));
 
   console.log('[APP] ==========================================');
   console.log('[APP]      MOCK SERVER LISTO PARA USAR         ');

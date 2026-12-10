@@ -4,6 +4,9 @@ const scriptRunner = require('../services/script-runner.service');
 const trace = require('../services/trace.service');
 const faultService = require('../services/fault.service');
 const envService = require('../services/environment.service');
+const sessionService = require('../services/session.service');
+const traceContext = require('../services/trace-context');
+const contractService = require('../services/contract.service');
 const http = require('http');
 const https = require('https');
 const zlib = require('zlib');
@@ -182,6 +185,8 @@ async function loadProxyConfigs() {
 
         return {
             id: p.id,
+            activo: p.activo,
+            contract_validation: p.contract_validation,
             ruta: p.ruta,
             target: p.respuesta,
             isRegex: p.isRegex === 1,
@@ -442,9 +447,10 @@ function applyCustomHeadersToResponse(responseHeaders, customHeaders) {
     return modifiedHeaders;
 }
 
-function findMatchingProxy(requestUrl) {
+function findMatchingProxy(requestUrl, overrides = null) {
     console.log(`[PROXY] Buscando proxy para: ${requestUrl}`);
     for (const config of proxyConfigs) {
+        if (!sessionService.isActive(config, overrides)) continue;
         if (config.isRegex) {
             try {
                 const regex = new RegExp(config.ruta);
@@ -488,11 +494,26 @@ async function configureProxy(app) {
         console.log(`[PROXY] ${req.method} ${requestPath}`);
 
         // Buscar configuración de proxy que coincida
-        const proxyConfig = findMatchingProxy(requestPath);
+        const proxyConfig = findMatchingProxy(requestPath, sessionService.overridesOf(traceContext.session()));
 
         if (!proxyConfig) {
             console.log(`[PROXY] Sin proxy configurado, pasando al siguiente middleware`);
             return next();
+        }
+
+        const contrato = contractService.checkRequest(req, { route: proxyConfig });
+        if (contrato) {
+            trace.step(trace.PASOS.CONTRACT, {
+                message: contrato.violations.length
+                    ? `La petición no cumple ${contrato.operation} de ${contrato.contract} (${contrato.violations.length})`
+                    : `La petición cumple ${contrato.operation} de ${contrato.contract}`,
+                level: contrato.violations.length ? 'warning' : 'info',
+                details: { contract: contrato.contract, operation: contrato.operation, mode: contrato.mode, violations: contrato.violations }
+            });
+            res.setHeader(contractService.RESULT_HEADER, contractService.headerSummary(contrato.violations.length, 0));
+            if (contrato.blocked) {
+                return res.status(400).json(contractService.blockedBody(contrato));
+            }
         }
 
         // Latencia y fallos provocados, antes de salir hacia el backend: un
@@ -632,6 +653,7 @@ async function configureProxy(app) {
             // Eliminar headers problemáticos para proxy
             delete options.headers['content-length'];
             delete options.headers['connection']; // Evitar keep-alive issues
+            delete options.headers[sessionService.HEADER];
 
             // ============================================
             // TRANSFORMACIONES DE LA PETICIÓN
