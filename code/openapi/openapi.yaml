@@ -91,6 +91,12 @@ tags:
     description: What actually arrived and what was answered, with the full story of a single request.
   - name: Testing
     description: Assertions over recorded traffic, held requests and calling a route through the server.
+  - name: Sessions
+    description: |
+      Requests that carry an `X-Mock-Session` header get their own scenario counters, their own set of
+      active routes and their own `ms.store`, so tests running in parallel against one server do not
+      step on each other. Requests without the header use the session `default`, which behaves as the
+      server always did. Idle sessions expire after MOCK_SERVER_SESSION_TTL_MINUTES (60 by default).
   - name: WebSocket
     description: Clients connected to WebSocket routes.
   - name: Validation
@@ -1402,6 +1408,7 @@ paths:
         - $ref: '#/components/parameters/LogRouteId'
         - $ref: '#/components/parameters/LogTraceId'
         - $ref: '#/components/parameters/LogMinDuration'
+        - $ref: '#/components/parameters/LogSession'
         - name: limit
           in: query
           description: Entries to return, 100 by default, 1000 max.
@@ -1465,6 +1472,7 @@ paths:
         - $ref: '#/components/parameters/LogRouteId'
         - $ref: '#/components/parameters/LogTraceId'
         - $ref: '#/components/parameters/LogMinDuration'
+        - $ref: '#/components/parameters/LogSession'
       responses:
         '200':
           description: Summary
@@ -1605,6 +1613,7 @@ paths:
                 status: { type: string, description: 'Exact code (404) or family (2xx) of the answer' }
                 body_contains: { type: string }
                 since_ms: { type: integer, format: int64 }
+                session: { type: string, description: 'Only calls made with this X-Mock-Session, so parallel tests each check their own' }
                 times: { type: integer, description: Expect exactly this many }
                 at_least: { type: integer }
                 at_most: { type: integer }
@@ -1623,8 +1632,13 @@ paths:
     get:
       tags: [Testing]
       summary: Scenarios in progress
-      description: How many calls each stateful route has served so far.
+      description: How many calls each stateful route has served so far, in one session.
       operationId: listScenarios
+      parameters:
+        - name: session
+          in: query
+          description: Session to read. Without it, the default session.
+          schema: { type: string }
       responses:
         '200':
           description: Counters
@@ -1633,6 +1647,7 @@ paths:
               schema:
                 type: object
                 properties:
+                  session: { type: string }
                   count: { type: integer }
                   scenarios:
                     type: array
@@ -1646,7 +1661,7 @@ paths:
     post:
       tags: [Testing]
       summary: Restart scenarios
-      description: Without a body, every scenario goes back to its first step. With `id`, only that route's.
+      description: Without a body, every scenario goes back to its first step, in every session. With `id`, only that route's; with `session`, only in that session.
       operationId: resetScenarios
       requestBody:
         content:
@@ -1655,12 +1670,279 @@ paths:
               type: object
               properties:
                 id: { type: integer }
+                session: { type: string }
       responses:
         '200':
           description: Scenarios reset
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ScenarioReset' }
+
+  /reset:
+    post:
+      tags: [Sessions]
+      summary: Reset everything
+      description: Forgets every session, every scenario counter and every store. Routes and their configuration are not touched.
+      operationId: resetEverything
+      responses:
+        '200':
+          description: Reset
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reset: { type: boolean }
+                  sessions_cleared: { type: integer }
+
+  /sessions:
+    get:
+      tags: [Sessions]
+      summary: Sessions seen recently
+      operationId: listSessions
+      responses:
+        '200':
+          description: Sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  header: { type: string, example: X-Mock-Session }
+                  count: { type: integer }
+                  sessions:
+                    type: array
+                    items: { $ref: '#/components/schemas/SessionSummary' }
+
+  /sessions/{id}:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [Sessions]
+      summary: One session, with its counters, route overrides and store
+      operationId: getSession
+      responses:
+        '200':
+          description: The session
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Sessions]
+      summary: Forget a session
+      operationId: deleteSession
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean }
+                  session: { type: string }
+
+  /sessions/{id}/reset:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    post:
+      tags: [Sessions]
+      summary: Start a session over
+      description: Clears its scenario counters, its route overrides and its store. What a test calls in its setup.
+      operationId: resetSession
+      responses:
+        '200':
+          description: Reset
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reset: { type: boolean, description: False when the session had not been seen }
+                  session: { type: string }
+
+  /sessions/{id}/routes/activate:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    post:
+      tags: [Sessions]
+      summary: Turn routes on for one session only
+      description: |
+        Same selector and `exclusive` as `/routes/activate`, but the change is seen only by requests
+        carrying this session. Everyone else keeps the routes as they are configured.
+      operationId: activateSessionRoutes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/RouteSelector'
+                - type: object
+                  properties:
+                    exclusive: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Overrides applied
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionRoutesResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /sessions/{id}/routes/deactivate:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    post:
+      tags: [Sessions]
+      summary: Turn routes off for one session only
+      operationId: deactivateSessionRoutes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RouteSelector' }
+      responses:
+        '200':
+          description: Overrides applied
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionRoutesResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /sessions/{id}/routes:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    delete:
+      tags: [Sessions]
+      summary: Drop the session's route overrides
+      description: The session goes back to seeing the routes as they are configured.
+      operationId: clearSessionRoutes
+      responses:
+        '200':
+          description: Cleared
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: string }
+                  cleared: { type: integer }
+
+  /sessions/{id}/store:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+    get:
+      tags: [Sessions]
+      summary: Read the session's store
+      description: What scripts keep with `ms.store`, as values and named collections.
+      operationId: getSessionStore
+      responses:
+        '200':
+          description: The store
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: string }
+                  store: { $ref: '#/components/schemas/SessionStore' }
+    put:
+      tags: [Sessions]
+      summary: Replace the session's store
+      description: |
+        Seeds the data a test starts from. A collection can be given as a plain list; items without
+        `id` get the next number, which is what `insert` would have given them.
+      operationId: setSessionStore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                values: { type: object, additionalProperties: true }
+                collections:
+                  type: object
+                  additionalProperties:
+                    type: array
+                    items: { type: object, additionalProperties: true }
+            examples:
+              seed:
+                summary: Two orders to start from
+                value: { collections: { orders: [{ state: paid }, { state: pending }] } }
+      responses:
+        '200':
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: string }
+                  store: { $ref: '#/components/schemas/SessionStore' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      tags: [Sessions]
+      summary: Empty the session's store
+      operationId: clearSessionStore
+      responses:
+        '200':
+          description: Emptied
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: string }
+                  cleared: { type: boolean }
+
+  /sessions/{id}/store/{key}:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - name: key
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [Sessions]
+      summary: Set one value of the store
+      operationId: setSessionStoreValue
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                value: { description: Any JSON value }
+      responses:
+        '200':
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: string }
+                  key: { type: string }
+                  value: {}
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      tags: [Sessions]
+      summary: Delete one value of the store
+      operationId: deleteSessionStoreValue
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: string }
+                  key: { type: string }
+                  deleted: { type: boolean }
 
   /waiting:
     get:
@@ -1979,6 +2261,17 @@ components:
       in: query
       description: Only entries slower than this, in milliseconds.
       schema: { type: integer }
+    LogSession:
+      name: session
+      in: query
+      description: Only the traffic of one session (the X-Mock-Session header). `default` is the traffic sent without it.
+      schema: { type: string }
+    SessionId:
+      name: id
+      in: path
+      required: true
+      description: Session id, as sent in the X-Mock-Session header. `default` is the session of requests sent without it.
+      schema: { type: string }
 
   responses:
     BadRequest:
@@ -2015,6 +2308,62 @@ components:
         error: Route 42 not found
         code: not_found
 
+    SessionSummary:
+      type: object
+      properties:
+        id: { type: string }
+        created_at: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }
+        requests: { type: integer }
+        counters: { type: integer, description: Routes with a scenario counter in this session }
+        overrides: { type: integer, description: Routes turned on or off for this session only }
+        store_keys: { type: integer }
+        collections: { type: integer }
+    SessionStore:
+      type: object
+      properties:
+        values: { type: object, additionalProperties: true }
+        collections:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              seq: { type: integer, description: Last id handed out by insert }
+              items:
+                type: array
+                items: { type: object, additionalProperties: true }
+    SessionDetail:
+      allOf:
+        - $ref: '#/components/schemas/SessionSummary'
+        - type: object
+          properties:
+            scenario_counters:
+              type: array
+              items:
+                type: object
+                properties:
+                  route_id: { type: integer }
+                  calls: { type: integer }
+            route_overrides:
+              type: array
+              items:
+                type: object
+                properties:
+                  route_id: { type: integer }
+                  active: { type: boolean }
+            store: { $ref: '#/components/schemas/SessionStore' }
+    SessionRoutesResult:
+      type: object
+      properties:
+        session: { type: string }
+        updated: { type: integer }
+        active: { type: boolean }
+        routes:
+          type: array
+          items: { type: object, additionalProperties: true }
+        deactivated:
+          type: array
+          items: { type: object, additionalProperties: true }
     AuthState:
       type: object
       properties:

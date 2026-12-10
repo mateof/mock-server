@@ -14,6 +14,7 @@
  *    comiéndose el disco del volumen. Se poda a un máximo de filas.
  */
 
+const sessionService = require('./session.service');
 const sqliteService = require('./sqlite.service');
 const traceContext = require('./trace-context');
 
@@ -60,7 +61,8 @@ function record(entrada) {
         details: entrada.details ? recortar(entrada.details) : null,
         trace_id: trazaId,
         step: entrada.step || null,
-        seq: trazaId ? traceContext.siguienteOrden() : null
+        seq: trazaId ? traceContext.siguienteOrden() : null,
+        session: entrada.session || traceContext.session()
     });
 
     if (cola.length >= TAMANO_LOTE) {
@@ -104,8 +106,8 @@ function flush() {
     const lote = cola;
     cola = [];
 
-    const sql = `INSERT INTO logs (ts, ts_ms, type, level, method, url, status, duration, route_id, target, message, details, trace_id, step, seq)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
+    const sql = `INSERT INTO logs (ts, ts_ms, type, level, method, url, status, duration, route_id, target, message, details, trace_id, step, seq, session)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
 
     db.serialize(() => {
         db.run('BEGIN TRANSACTION');
@@ -113,7 +115,7 @@ function flush() {
         for (const e of lote) {
             stmt.run([e.ts, e.ts_ms, e.type, e.level, e.method, e.url, e.status,
                       e.duration, e.route_id, e.target, e.message, e.details,
-                      e.trace_id, e.step, e.seq]);
+                      e.trace_id, e.step, e.seq, e.session]);
         }
         stmt.finalize();
         db.run('COMMIT', (err) => {
@@ -232,6 +234,10 @@ function construirWhere(filtros = {}) {
         const pasos = Array.isArray(filtros.step) ? filtros.step : [filtros.step];
         where.push(`step IN (${pasos.map(() => '?').join(',')})`);
         params.push(...pasos);
+    }
+    if (filtros.session) {
+        where.push('session = ?');
+        params.push(sessionService.normalize(filtros.session));
     }
     if (filtros.minDuration) {
         where.push('duration >= ?');
@@ -442,6 +448,10 @@ async function verificarLlamadas(criterios = {}, expectativa = {}) {
     if (criterios.since) {
         where.push('ts_ms >= ?');
         params.push(Number(criterios.since));
+    }
+    if (criterios.session) {
+        where.push('session = ?');
+        params.push(sessionService.normalize(criterios.session));
     }
     if (criterios.bodyContains) {
         // LIKE sobre el detalle serializado: basta para "¿venía este id?" sin

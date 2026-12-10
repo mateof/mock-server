@@ -8,6 +8,8 @@ const faultService = require('../services/fault.service');
 const templateService = require('../services/template.service');
 const envService = require('../services/environment.service');
 const scenarioService = require('../services/scenario.service');
+const sessionService = require('../services/session.service');
+const traceContext = require('../services/trace-context');
 const scriptRunner = require('../services/script-runner.service');
 const sseService = require('../services/sse.service');
 const moment = require("moment");
@@ -139,7 +141,8 @@ async function checkRoute(req, res, next) {
     console.log(`[ROUTE] ${method} ${url}`);
     console.log(`[ROUTE] Headers: ${JSON.stringify(req.headers).substring(0, 200)}...`);
 
-    let rute = await sqliteService.getRuta(url, method.toLowerCase());
+    const sesion = traceContext.session() || sessionService.DEFAULT;
+    let rute = await sqliteService.getRuta(url, method.toLowerCase(), sessionService.overridesOf(sesion));
     console.log(`[ROUTE] Ruta encontrada en BD: ${rute ? 'SÍ' : 'NO'}`);
 
     if (rute) {
@@ -187,7 +190,7 @@ async function checkRoute(req, res, next) {
 
         // Una sola vez por petición: si se consultara en cada sitio, el criterio
         // y la plantilla verían números distintos dentro de la misma llamada
-        const numeroLlamada = scenarioService.registrarLlamada(rute.id);
+        const numeroLlamada = scenarioService.registrarLlamada(rute.id, sesion);
 
         // Evaluar condiciones ANTES de la espera activa (para mostrar la respuesta real en pending list)
         try {
@@ -343,7 +346,7 @@ async function checkRoute(req, res, next) {
                 message: 'Espera activa liberada',
                 details: { custom_response: !!itemLW.customResponse }
             });
-            rute = await sqliteService.getRuta(url, method.toLowerCase());
+            rute = await sqliteService.getRuta(url, method.toLowerCase(), sessionService.overridesOf(sesion));
             console.log(`[ROUTE] Ruta recargada después de espera`);
         }
 

@@ -203,6 +203,15 @@ document at `/api/v1/openapi.json` and `/api/v1/openapi.yaml`.
 | POST | `/api/v1/verify/calls` | Assert what was called, and how many times |
 | GET | `/api/v1/scenarios` | Scenarios in progress |
 | POST | `/api/v1/scenarios/reset` | Restart them |
+| POST | `/api/v1/reset` | Forget every session, scenario counter and store |
+| GET | `/api/v1/sessions` | Test sessions seen recently (`X-Mock-Session`), see [Sessions](sessions.md) |
+| GET / DELETE | `/api/v1/sessions/{id}` | One session, or forget it |
+| POST | `/api/v1/sessions/{id}/reset` | Start a session over |
+| POST | `/api/v1/sessions/{id}/routes/activate` | Turn routes on for one session only |
+| POST | `/api/v1/sessions/{id}/routes/deactivate` | Turn routes off for one session only |
+| DELETE | `/api/v1/sessions/{id}/routes` | Drop a session's overrides |
+| GET / PUT / DELETE | `/api/v1/sessions/{id}/store` | Read, seed or empty a session's `ms.store` |
+| PUT / DELETE | `/api/v1/sessions/{id}/store/{key}` | One value of it |
 | POST | `/api/v1/routes/try` | Call a route through this server and see the answer |
 | GET | `/api/v1/waiting` | Requests held by active wait |
 | POST | `/api/v1/waiting/release` | Let one (or all of them) continue |

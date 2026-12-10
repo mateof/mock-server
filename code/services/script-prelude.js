@@ -162,6 +162,104 @@ function msPrelude(input) {
     };
 
     const vars = Object.assign({}, input.vars || {});
+
+    const store = { values: {}, collections: {} };
+    if (input.store && typeof input.store === 'object') {
+        store.values = input.store.values || {};
+        store.collections = input.store.collections || {};
+    }
+    const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+    const sameId = (item, id) => String(item.id) === String(id);
+    const collectionOf = (name) => {
+        const key = String(name);
+        const peek = () => store.collections[key] || { seq: 0, items: [] };
+        const data = () => {
+            if (!store.collections[key]) store.collections[key] = { seq: 0, items: [] };
+            return store.collections[key];
+        };
+        const save = (index, item) => {
+            data().items[index] = clone(item);
+            return clone(item);
+        };
+        return {
+            list() {
+                return clone(peek().items);
+            },
+            get(id) {
+                const item = peek().items.find((i) => sameId(i, id));
+                return item ? clone(item) : null;
+            },
+            find(predicate) {
+                return clone(peek().items.filter((item) => predicate(clone(item))));
+            },
+            count() {
+                return peek().items.length;
+            },
+            insert(value) {
+                const d = data();
+                const item = Object.assign({}, value);
+                if (item.id === undefined || item.id === null || item.id === '') {
+                    d.seq += 1;
+                    item.id = d.seq;
+                } else if (typeof item.id === 'number' && item.id > d.seq) {
+                    d.seq = item.id;
+                }
+                if (d.items.some((i) => sameId(i, item.id))) {
+                    throw new Error(`"${key}" already has an item with id ${item.id}`);
+                }
+                d.items.push(clone(item));
+                return clone(item);
+            },
+            update(id, patch) {
+                const index = peek().items.findIndex((i) => sameId(i, id));
+                if (index < 0) return null;
+                const current = data().items[index];
+                return save(index, Object.assign({}, current, patch, { id: current.id }));
+            },
+            replace(id, value) {
+                const index = peek().items.findIndex((i) => sameId(i, id));
+                if (index < 0) return null;
+                return save(index, Object.assign({}, value, { id: data().items[index].id }));
+            },
+            remove(id) {
+                const d = data();
+                const before = d.items.length;
+                d.items = d.items.filter((i) => !sameId(i, id));
+                return d.items.length < before;
+            },
+            clear() {
+                store.collections[key] = { seq: 0, items: [] };
+            }
+        };
+    };
+    const storeApi = {
+        get(key) {
+            return Object.prototype.hasOwnProperty.call(store.values, key) ? clone(store.values[key]) : null;
+        },
+        set(key, value) {
+            store.values[String(key)] = clone(value === undefined ? null : value);
+            return value;
+        },
+        has(key) {
+            return Object.prototype.hasOwnProperty.call(store.values, key);
+        },
+        remove(key) {
+            const existed = Object.prototype.hasOwnProperty.call(store.values, key);
+            delete store.values[key];
+            return existed;
+        },
+        keys() {
+            return Object.keys(store.values);
+        },
+        all() {
+            return clone(store.values);
+        },
+        clear() {
+            store.values = {};
+            store.collections = {};
+        },
+        collection: collectionOf
+    };
     const respond = (code, body, headers) => {
         state.shortCircuit = {
             code: Number(code) || 200,
@@ -193,6 +291,8 @@ function msPrelude(input) {
             },
             variables: keyValues(vars, false),
             env,
+            store: storeApi,
+            session: input.session || 'default',
             respond,
             console: consoleApi
         };
@@ -226,6 +326,8 @@ function msPrelude(input) {
             },
             variables: keyValues(vars, false),
             env,
+            store: storeApi,
+            session: input.session || 'default',
             console: consoleApi
         };
         collect = () => ({ status: res.code, headers, body: body.resolve(), vars });
@@ -234,7 +336,7 @@ function msPrelude(input) {
     globalThis.console = consoleApi;
     globalThis.atob = atob;
     globalThis.btoa = btoa;
-    globalThis.__msCollect = () => Object.assign({ logs: state.logs, envSets: state.envSets, shortCircuit: state.shortCircuit }, collect());
+    globalThis.__msCollect = () => Object.assign({ logs: state.logs, envSets: state.envSets, shortCircuit: state.shortCircuit, store }, collect());
 }
 
 function criteriaPrelude(input) {

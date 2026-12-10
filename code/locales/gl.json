@@ -690,7 +690,7 @@
     "groupShared": "Comúns",
     "limitsTitle": "Límites que convén coñecer",
     "limitTimeout": "Cada script dispón de 1 segundo; se o supera, a petición devolve un 500.",
-    "limitSandbox": "Non hai acceso a require, process, fs nin ao sistema de ficheiros.",
+    "limitSandbox": "Os scripts corren no seu propio motor JavaScript: non hai require, process, fs, rede nin temporizadores, e saírse da API non chega ao servidor. 32 MB de memoria como moito.",
     "limitBody": "O corpo só se reserializa se o tocas: se unicamente o les, reenvíase byte a byte.",
     "apiReqMethod": "Método HTTP (lectura e escritura)",
     "apiReqPath": "Path que se enviará ao backend",
@@ -713,7 +713,10 @@
     "apiResRequest": "Datos da petición enviada (só lectura)",
     "apiVariables": "Compartir datos entre os dous scripts",
     "apiConsole": "Escribe na consola do panel",
-    "apiBase64": "Codificar e descodificar Base64"
+    "apiBase64": "Codificar e descodificar Base64",
+    "apiStore": "Gardar datos que duran entre peticións (por sesión)",
+    "apiStoreCollection": "Colección con id para montar un CRUD: insert, get, update, remove, list",
+    "apiSession": "Sesión da petición (cabeceira X-Mock-Session)"
   },
   "mcp": {
     "title": "Conexión MCP",

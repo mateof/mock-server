@@ -10,6 +10,7 @@
  * consulta después en la pantalla de logs o por MCP.
  */
 
+const sessionService = require('./session.service');
 const crypto = require('crypto');
 const contexto = require('./trace-context');
 const logService = require('./log.service');
@@ -86,7 +87,8 @@ function middleware(req, res, next) {
         startedAt: Date.now(),
         method: req.method,
         url: req.originalUrl || req.url,
-        routeId: null
+        routeId: null,
+        session: sessionService.fromRequest(req)
     };
 
     contexto.run(ctx, () => {

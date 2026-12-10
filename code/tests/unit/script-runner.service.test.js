@@ -439,3 +439,59 @@ describe('script de respuesta: leer la petición', () => {
         expect(salida.result.body.changed).toBe(false);
     });
 });
+
+describe('ms.store: datos que duran entre peticiones', () => {
+    const sessions = require('../../services/session.service');
+    const peticion = (session, extra = {}) => ({ method: 'POST', path: '/orders', headers: {}, query: {}, bodyText: '', vars: {}, session, ...extra });
+    beforeEach(() => sessions.resetAll());
+
+    test('lo que guarda una petición lo lee la siguiente de la misma sesión', () => {
+        runRequestScript("ms.store.set('token', { value: 'abc' });", peticion('s1'));
+        const lectura = runRequestScript("ms.variables.set('t', ms.store.get('token').value);", peticion('s1'));
+        expect(lectura.result.vars.t).toBe('abc');
+    });
+
+    test('otra sesión no ve el almacén de la primera', () => {
+        runRequestScript("ms.store.set('token', 'abc');", peticion('s1'));
+        const otra = runRequestScript("ms.variables.set('t', String(ms.store.get('token')));", peticion('s2'));
+        expect(otra.result.vars.t).toBe('null');
+    });
+
+    test('una colección hace de CRUD: insertar da id, actualizar mezcla, borrar quita', () => {
+        const alta = runRequestScript(
+            "const o = ms.store.collection('orders').insert({ state: 'pending' }); ms.respond(201, o);",
+            peticion('crud')
+        );
+        expect(alta.shortCircuit.body).toEqual({ state: 'pending', id: 1 });
+
+        runRequestScript("ms.store.collection('orders').insert({ state: 'paid' });", peticion('crud'));
+        runRequestScript("ms.store.collection('orders').update(1, { state: 'shipped', id: 99 });", peticion('crud'));
+        runRequestScript("ms.store.collection('orders').remove(2);", peticion('crud'));
+
+        expect(sessions.storeOf('crud').collections.orders.items).toEqual([{ state: 'shipped', id: 1 }]);
+    });
+
+    test('modificar lo que devuelve get no cambia el almacén sin pasar por set o update', () => {
+        runRequestScript("ms.store.collection('o').insert({ n: 1 });", peticion('copia'));
+        runRequestScript("const o = ms.store.collection('o').get(1); o.n = 2;", peticion('copia'));
+        expect(sessions.storeOf('copia').collections.o.items[0].n).toBe(1);
+    });
+
+    test('un id repetido al insertar es un error, no un duplicado silencioso', () => {
+        runRequestScript("ms.store.collection('o').insert({ id: 'a' });", peticion('dup'));
+        const repetido = runRequestScript("ms.store.collection('o').insert({ id: 'a' });", peticion('dup'));
+        expect(repetido.success).toBe(false);
+        expect(repetido.error).toMatch(/already has an item with id a/);
+    });
+
+    test('un script que falla después de escribir no guarda nada: o todo o nada', () => {
+        const fallo = runRequestScript("ms.store.set('a', 1); throw new Error('boom');", peticion('atomico'));
+        expect(fallo.success).toBe(false);
+        expect(sessions.storeOf('atomico').values).toEqual({});
+    });
+
+    test('ms.session dice en qué sesión corre el script', () => {
+        const r = runRequestScript("ms.variables.set('s', ms.session);", peticion('mi-test'));
+        expect(r.result.vars.s).toBe('mi-test');
+    });
+});

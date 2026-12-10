@@ -305,6 +305,7 @@ function buildServer() {
             status: z.string().optional().describe('Exact code (404) or family (2xx) of the response given'),
             body_contains: z.string().optional().describe('Substring that must appear in the recorded request body'),
             since_ms: z.number().optional().describe('Epoch ms lower bound. Use it to check only what happened after a step'),
+            session: z.string().optional().describe('Only calls made with this X-Mock-Session header, so parallel tests each check their own'),
             times: z.number().optional().describe('Expect exactly this many calls'),
             at_least: z.number().optional(),
             at_most: z.number().optional()
@@ -349,9 +350,74 @@ function buildServer() {
 
     server.registerTool('reset_route_sequence', {
         title: 'Restart a scenario',
-        description: 'Puts the call counter back to zero so the scenario starts from its first step again. Without an id, every scenario is reset.',
-        inputSchema: { id: z.number().optional() }
+        description: 'Puts the call counter back to zero so the scenario starts from its first step again. Without an id, every scenario is reset. Counters are kept per session (X-Mock-Session header); without session, the reset applies to every session.',
+        inputSchema: {
+            id: z.number().optional(),
+            session: z.string().optional().describe('Reset only in this session')
+        }
     }, async (args) => run('reset_route_sequence', async () => ok(await control.resetRouteSequence(args, MCP))));
+
+    const routeSelector = {
+        ids: z.array(z.number()).optional(),
+        tag: z.string().optional().describe('Tag name or id'),
+        method: z.string().optional(),
+        path: z.string().optional().describe('Exact path'),
+        path_contains: z.string().optional(),
+        response_type: z.string().optional(),
+        search: z.string().optional()
+    };
+
+    server.registerTool('list_sessions', {
+        title: 'List test sessions',
+        description: "Requests that carry an X-Mock-Session header get their own scenario counters, their own active routes and their own ms.store, so tests running in parallel against one server do not interfere. Requests without the header use the session 'default'. This lists the sessions seen recently; idle ones expire after an hour by default.",
+        inputSchema: {}
+    }, async () => run('list_sessions', async () => ok(control.listSessions())));
+
+    server.registerTool('get_session', {
+        title: 'Inspect a session',
+        description: 'Scenario counters, route overrides and the ms.store data of one session. Use it to see why a test session gets a different answer than another.',
+        inputSchema: { id: z.string().describe("Session id as sent in X-Mock-Session, or 'default'") }
+    }, async (args) => run('get_session', async () => ok(control.getSession(args))));
+
+    server.registerTool('reset_session', {
+        title: 'Start a session over',
+        description: 'Clears the counters, route overrides and store of one session, which is what a test does before it starts. Without an id, forgets every session and every store: a full reset of runtime state, routes untouched.',
+        inputSchema: { id: z.string().optional() }
+    }, async (args) => run('reset_session', async () => ok(args.id ? control.resetSession(args, MCP) : control.resetEverything(MCP))));
+
+    server.registerTool('set_session_routes_active', {
+        title: 'Turn routes on or off for one session',
+        description: "Like set_routes_active, but only requests carrying this X-Mock-Session see the change; everybody else keeps the routes as configured. With exclusive and active true, it also turns off, for this session only, the routes competing for the same request, which is how one test switches to the failure variant while another keeps the happy path. Pass clear: true to drop every override of the session.",
+        inputSchema: {
+            session: z.string(),
+            active: z.boolean().optional(),
+            exclusive: z.boolean().optional(),
+            clear: z.boolean().optional().describe('Drop the overrides instead of adding them'),
+            ...routeSelector
+        }
+    }, async (args) => run('set_session_routes_active', async () => {
+        if (args.clear) return ok(control.clearSessionRoutes(args, MCP));
+        return ok(await control.setSessionRoutesActive(args, MCP));
+    }));
+
+    server.registerTool('session_store', {
+        title: 'Read or seed a session store',
+        description: "ms.store is data that scripts keep between requests, one store per session: plain values (ms.store.get/set) and collections with ids (ms.store.collection('orders').insert/get/update/remove/list), which is how a stateful CRUD mock is built. Use action get to read it, replace to seed what a test starts from (collections as plain lists; items without id get the next number), set or delete for one value, and clear to empty it.",
+        inputSchema: {
+            session: z.string(),
+            action: z.enum(['get', 'replace', 'set', 'delete', 'clear']),
+            key: z.string().optional().describe('For set and delete'),
+            value: z.any().optional().describe('For set: any JSON value'),
+            values: z.record(z.any()).optional().describe('For replace'),
+            collections: z.record(z.array(z.record(z.any()))).optional().describe('For replace: name -> list of items')
+        }
+    }, async (args) => run('session_store', async () => {
+        if (args.action === 'get') return ok(control.getSessionStore(args));
+        if (args.action === 'replace') return ok(control.setSessionStore(args, MCP));
+        if (args.action === 'set') return ok(control.setSessionStoreValue(args, MCP));
+        if (args.action === 'delete') return ok(control.deleteSessionStoreValue(args, MCP));
+        return ok(control.clearSessionStore(args, MCP));
+    }));
 
     server.registerTool('set_route_faults', {
         title: 'Set latency and fault injection',
@@ -594,7 +660,8 @@ function buildServer() {
         url: z.string().optional().describe('Substring of the requested URL'),
         search: z.string().optional().describe('Free text over message, URL and details'),
         min_duration: z.number().optional().describe('Only entries slower than this, in ms'),
-        trace_id: z.string().optional().describe('Only entries of one request, as returned by X-Mock-Trace-Id')
+        trace_id: z.string().optional().describe('Only entries of one request, as returned by X-Mock-Trace-Id'),
+        session: z.string().optional().describe("Only the traffic of one X-Mock-Session. 'default' is the traffic sent without the header")
     };
 
     server.registerTool('query_logs', {

@@ -21,43 +21,22 @@
  */
 
 // route_id -> número de llamadas atendidas
-const contadores = new Map();
+const sessionService = require('./session.service');
 
-/**
- * Suma una llamada y devuelve cuántas van, empezando por 1.
- *
- * Se llama una vez por petición atendida, no una por consulta: el número tiene
- * que ser el mismo durante toda la petición, o la condición y la plantilla
- * verían cosas distintas.
- */
-function registrarLlamada(routeId) {
-    const id = Number(routeId);
-    const total = (contadores.get(id) || 0) + 1;
-    contadores.set(id, total);
-    return total;
+function registrarLlamada(routeId, session = sessionService.DEFAULT) {
+    return sessionService.registerCall(session, routeId);
 }
 
-function llamadas(routeId) {
-    return contadores.get(Number(routeId)) || 0;
+function llamadas(routeId, session = sessionService.DEFAULT) {
+    return sessionService.calls(session, routeId);
 }
 
-function reiniciar(routeId) {
-    if (routeId === undefined || routeId === null) {
-        const total = contadores.size;
-        contadores.clear();
-        return total;
-    }
-    const id = Number(routeId);
-    const habia = contadores.has(id);
-    contadores.delete(id);
-    return habia ? 1 : 0;
+function reiniciar(routeId, session) {
+    return sessionService.resetCounters(session, routeId);
 }
 
-/**
- * Estado de todos los escenarios en marcha, para enseñarlo en el panel
- */
-function estado() {
-    return Array.from(contadores.entries()).map(([routeId, calls]) => ({ route_id: routeId, calls }));
+function estado(session = sessionService.DEFAULT) {
+    return sessionService.counters(session);
 }
 
 /**

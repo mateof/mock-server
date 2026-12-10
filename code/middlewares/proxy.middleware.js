@@ -4,6 +4,8 @@ const scriptRunner = require('../services/script-runner.service');
 const trace = require('../services/trace.service');
 const faultService = require('../services/fault.service');
 const envService = require('../services/environment.service');
+const sessionService = require('../services/session.service');
+const traceContext = require('../services/trace-context');
 const http = require('http');
 const https = require('https');
 const zlib = require('zlib');
@@ -182,6 +184,7 @@ async function loadProxyConfigs() {
 
         return {
             id: p.id,
+            activo: p.activo,
             ruta: p.ruta,
             target: p.respuesta,
             isRegex: p.isRegex === 1,
@@ -442,9 +445,10 @@ function applyCustomHeadersToResponse(responseHeaders, customHeaders) {
     return modifiedHeaders;
 }
 
-function findMatchingProxy(requestUrl) {
+function findMatchingProxy(requestUrl, overrides = null) {
     console.log(`[PROXY] Buscando proxy para: ${requestUrl}`);
     for (const config of proxyConfigs) {
+        if (!sessionService.isActive(config, overrides)) continue;
         if (config.isRegex) {
             try {
                 const regex = new RegExp(config.ruta);
@@ -488,7 +492,7 @@ async function configureProxy(app) {
         console.log(`[PROXY] ${req.method} ${requestPath}`);
 
         // Buscar configuración de proxy que coincida
-        const proxyConfig = findMatchingProxy(requestPath);
+        const proxyConfig = findMatchingProxy(requestPath, sessionService.overridesOf(traceContext.session()));
 
         if (!proxyConfig) {
             console.log(`[PROXY] Sin proxy configurado, pasando al siguiente middleware`);
@@ -632,6 +636,7 @@ async function configureProxy(app) {
             // Eliminar headers problemáticos para proxy
             delete options.headers['content-length'];
             delete options.headers['connection']; // Evitar keep-alive issues
+            delete options.headers[sessionService.HEADER];
 
             // ============================================
             // TRANSFORMACIONES DE LA PETICIÓN

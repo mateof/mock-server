@@ -18,6 +18,8 @@
 const vm = require('vm');
 const sandbox = require('./sandbox.service');
 const { msPrelude } = require('./script-prelude');
+const sessionService = require('./session.service');
+const traceContext = require('./trace-context');
 
 const SCRIPT_TIMEOUT_MS = 1000;
 const MAX_SCRIPT_LENGTH = 20000;
@@ -78,7 +80,23 @@ function syncVars(target, source) {
     Object.assign(target, source);
 }
 
+function sessionFor(ctx) {
+    return sessionService.normalize(ctx.session || traceContext.session());
+}
+
+function saveStore(session, before, after) {
+    if (!after) return null;
+    if (JSON.stringify(after) === before) return null;
+    try {
+        sessionService.replaceStore(session, after);
+        return null;
+    } catch (e) {
+        return e.message;
+    }
+}
+
 function execute(script, input) {
+    const before = JSON.stringify(input.store);
     const run = sandbox.evaluate({
         setup: PRELUDE,
         code: script,
@@ -88,6 +106,11 @@ function execute(script, input) {
     });
     const state = run.collected ? JSON.parse(run.collected) : null;
     if (state) applyEnvSets(state.envSets);
+    const completed = run.ok || Boolean(state && state.shortCircuit);
+    const storeError = state && completed ? saveStore(input.session, before, state.store) : null;
+    if (storeError) {
+        return { success: false, error: storeError, logs: state.logs };
+    }
     if (state && state.shortCircuit) {
         return { success: true, logs: state.logs, shortCircuit: state.shortCircuit, state };
     }
@@ -108,6 +131,8 @@ function runRequestScript(script, ctx) {
 
     const outcome = execute(script, {
         mode: 'request',
+        session: sessionFor(ctx),
+        store: sessionService.storeOf(sessionFor(ctx)),
         method: ctx.method,
         path: ctx.path,
         query: ctx.query || {},
@@ -136,6 +161,8 @@ function runResponseScript(script, ctx) {
     const request = ctx.request || {};
     const outcome = execute(script, {
         mode: 'response',
+        session: sessionFor(ctx),
+        store: sessionService.storeOf(sessionFor(ctx)),
         status: ctx.status,
         headers: ctx.headers || {},
         bodyText: ctx.bodyText == null ? '' : String(ctx.bodyText),
@@ -223,6 +250,9 @@ function getApiReference() {
         ],
         shared: [
             { call: 'ms.variables.set(k, v) / .get(k)', key: 'apiVariables' },
+            { call: 'ms.store.set(k, v) / .get(k)', key: 'apiStore' },
+            { call: "ms.store.collection('orders').insert(obj)", key: 'apiStoreCollection' },
+            { call: 'ms.session', key: 'apiSession' },
             { call: 'console.log(...)', key: 'apiConsole' },
             { call: 'atob() / btoa()', key: 'apiBase64' }
         ]
@@ -341,6 +371,45 @@ interface MsEnv {
     all(): { [key: string]: string };
 }
 
+/** Una colección guardada en el almacén: los elementos llevan un id */
+interface MsCollection {
+    /** Todos los elementos */
+    list(): any[];
+    /** El elemento con ese id, o null */
+    get(id: string | number): any | null;
+    /** Los elementos que cumplen la condición */
+    find(predicate: (item: any) => boolean): any[];
+    /** Número de elementos */
+    count(): number;
+    /** Añade un elemento. Sin id, se le da el siguiente número. Devuelve el elemento guardado */
+    insert(item: any): any;
+    /** Mezcla los campos en el elemento. Devuelve el resultado, o null si no existe */
+    update(id: string | number, patch: any): any | null;
+    /** Sustituye el elemento conservando su id. Devuelve el resultado, o null si no existe */
+    replace(id: string | number, item: any): any | null;
+    /** Borra el elemento. true si existía */
+    remove(id: string | number): boolean;
+    /** Vacía la colección */
+    clear(): void;
+}
+
+/** Almacén que dura entre peticiones, uno por sesión (cabecera X-Mock-Session) */
+interface MsStore {
+    /** Valor guardado, o null */
+    get(key: string): any;
+    /** Guarda un valor (cualquier cosa que se pueda pasar a JSON) */
+    set(key: string, value: any): any;
+    has(key: string): boolean;
+    /** Borra el valor. true si existía */
+    remove(key: string): boolean;
+    keys(): string[];
+    all(): { [key: string]: any };
+    /** Vacía los valores y las colecciones de la sesión */
+    clear(): void;
+    /** Colección con nombre, para montar un CRUD */
+    collection(name: string): MsCollection;
+}
+
 interface Ms {
     /** La petición. En el script de respuesta es de solo lectura */
     request: MsRequest;
@@ -350,6 +419,10 @@ interface Ms {
     variables: MsKeyValueList;
     /** Variables del entorno activo */
     env: MsEnv;
+    /** Almacén de la sesión: sobrevive entre peticiones */
+    store: MsStore;
+    /** Sesión de la petición (cabecera X-Mock-Session), o 'default' */
+    session: string;
     /** Escribe en la consola del panel */
     console: MsConsole;
     /**

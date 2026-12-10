@@ -3,6 +3,10 @@ var path = require('path');
 var fs = require('fs');
 const config = require('./paths');
 
+function sessionIsActive(fila, overrides) {
+    return require('./session.service').isActive(fila, overrides);
+}
+
 // Ruta de la base de datos
 const DB_DIR = config.DATA_DIR;
 const DB_PATH = path.join(DB_DIR, 'database.db');
@@ -46,7 +50,7 @@ function getDatabase() {
     return _db;
 }
 
-async function getRuta(ruta, tipo) {
+async function getRuta(ruta, tipo, overrides = null) {
     console.log(`[DB] Buscando ruta: ${ruta} (método: ${tipo})`);
     const db = _db;
     const rutaSinQuery = ruta.split("?")[0];
@@ -54,15 +58,17 @@ async function getRuta(ruta, tipo) {
 
     // Primero buscar rutas exactas (no regex) con tipo específico o 'any' y que estén activas
     // Ordenar por: 1) tipo específico primero, 2) orden de prioridad (menor = mayor prioridad)
-    let sql = `SELECT * FROM rutas WHERE ruta = ? AND (tipo = ? OR tipo = 'any') AND (isRegex IS NULL OR isRegex = 0) AND (activo IS NULL OR activo = 1) ORDER BY CASE WHEN tipo = ? THEN 0 ELSE 1 END, COALESCE(orden, 999999) ASC LIMIT 1`;
+    const soloActivas = overrides ? '' : 'AND (activo IS NULL OR activo = 1)';
+    const activaEnSesion = (fila) => !overrides || sessionIsActive(fila, overrides);
+    let sql = `SELECT * FROM rutas WHERE ruta = ? AND (tipo = ? OR tipo = 'any') AND (isRegex IS NULL OR isRegex = 0) ${soloActivas} ORDER BY CASE WHEN tipo = ? THEN 0 ELSE 1 END, COALESCE(orden, 999999) ASC`;
     console.log(`[DB] Buscando coincidencia exacta...`);
     let result = await new Promise((resolve, reject) => {
-        db.get(sql, [rutaSinQuery, tipo, tipo], (err, result) => {
+        db.all(sql, [rutaSinQuery, tipo, tipo], (err, filas) => {
             if (err) {
                 console.error(`[DB] Error en consulta: ${err.message}`);
                 reject(err);
             }
-            resolve(result);
+            resolve((filas || []).find(activaEnSesion));
         });
     });
 
@@ -74,14 +80,14 @@ async function getRuta(ruta, tipo) {
     if (!result) {
         console.log(`[DB] Sin coincidencia exacta, buscando rutas regex...`);
         // Ordenar rutas regex por prioridad (menor orden = mayor prioridad)
-        const regexSql = `SELECT * FROM rutas WHERE isRegex = 1 AND (tipo = ? OR tipo = 'any') AND (activo IS NULL OR activo = 1) ORDER BY COALESCE(orden, 999999) ASC`;
+        const regexSql = `SELECT * FROM rutas WHERE isRegex = 1 AND (tipo = ? OR tipo = 'any') ${soloActivas} ORDER BY COALESCE(orden, 999999) ASC`;
         const regexRoutes = await new Promise((resolve, reject) => {
             db.all(regexSql, [tipo], (err, rows) => {
                 if (err) {
                     console.error(`[DB] Error buscando rutas regex: ${err.message}`);
                     reject(err);
                 }
-                resolve(rows || []);
+                resolve((rows || []).filter(activaEnSesion));
             });
         });
 
@@ -114,7 +120,7 @@ async function getRuta(ruta, tipo) {
 
 async function getProxys() {
     console.log(`[DB] Obteniendo configuraciones de proxy...`);
-    let sql = `SELECT * FROM rutas WHERE tiporespuesta = 'proxy' AND (activo IS NULL OR activo = 1) ORDER BY COALESCE(orden, 999999) ASC, LENGTH(ruta) DESC`;
+    let sql = `SELECT * FROM rutas WHERE tiporespuesta = 'proxy' ORDER BY COALESCE(orden, 999999) ASC, LENGTH(ruta) DESC`;
     const proxies = await new Promise((resolve, reject) => {
         _db.all(sql, [], (err, result) => {
             if (err) {
@@ -573,7 +579,7 @@ async function createTables(newdb) {
     });
 
     // Columnas de traza para bases que ya existían
-    for (const columna of [['trace_id', 'TEXT'], ['step', 'TEXT'], ['seq', 'INTEGER']]) {
+    for (const columna of [['trace_id', 'TEXT'], ['step', 'TEXT'], ['seq', 'INTEGER'], ['session', 'TEXT']]) {
         await new Promise((resolve) => {
             newdb.run(`ALTER TABLE logs ADD COLUMN ${columna[0]} ${columna[1]}`, (err) => {
                 if (err && !err.message.includes('duplicate column')) {
@@ -585,6 +591,9 @@ async function createTables(newdb) {
     }
     await new Promise((resolve) => {
         newdb.run('CREATE INDEX IF NOT EXISTS idx_logs_trace ON logs(trace_id, seq)', () => resolve());
+    });
+    await new Promise((resolve) => {
+        newdb.run('CREATE INDEX IF NOT EXISTS idx_logs_session ON logs(session, ts_ms DESC)', () => resolve());
     });
 
     // Tokens de conexión MCP.

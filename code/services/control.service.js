@@ -28,6 +28,7 @@ const scriptRunner = require('./script-runner.service');
 const logService = require('./log.service');
 const recordingService = require('./recording.service');
 const scenarioService = require('./scenario.service');
+const sessionService = require('./session.service');
 const environmentService = require('./environment.service');
 const websocketService = require('./websocket.service');
 const versionService = require('./version.service');
@@ -826,15 +827,143 @@ async function setRouteSequence(id, { sequence, mode }, { source } = {}) {
     return { updated: true, route: toRouteView(await routesService.getRoute(id), { detailed: true }) };
 }
 
-async function resetRouteSequence({ id } = {}, { source } = {}) {
-    const total = scenarioService.reiniciar(id);
-    anotar(source, `scenario reset${id ? ` on route ${id}` : ' (all routes)'}`);
+async function resetRouteSequence({ id, session } = {}, { source } = {}) {
+    const total = scenarioService.reiniciar(id, session === undefined ? undefined : sessionService.normalize(session));
+    anotar(source, `scenario reset${id ? ` on route ${id}` : ' (all routes)'}${session ? ` in session ${session}` : ''}`);
     return { reset: true, id: id ?? null, cleared: total };
 }
 
-function listScenarios() {
-    const estado = scenarioService.estado();
-    return { count: estado.length, scenarios: estado };
+function listScenarios({ session } = {}) {
+    const estado = scenarioService.estado(sessionService.normalize(session));
+    return { session: sessionService.normalize(session), count: estado.length, scenarios: estado };
+}
+
+function exigirSesion(id) {
+    if (id === undefined || id === null || String(id).trim() === '') throw invalid('session is required');
+    return sessionService.normalize(id);
+}
+
+function listSessions() {
+    const sessions = sessionService.list();
+    return { header: 'X-Mock-Session', count: sessions.length, sessions };
+}
+
+function getSession({ id }) {
+    const session = sessionService.describe(exigirSesion(id));
+    if (!session) throw notFound(`Session "${id}" has not been seen`);
+    return session;
+}
+
+function resetSession({ id }, { source } = {}) {
+    const session = exigirSesion(id);
+    const existed = sessionService.reset(session);
+    anotar(source, `session ${session} reset`);
+    return { reset: existed, session };
+}
+
+function deleteSession({ id }, { source } = {}) {
+    const session = exigirSesion(id);
+    const existed = sessionService.remove(session);
+    anotar(source, `session ${session} deleted`);
+    return { deleted: existed, session };
+}
+
+function resetEverything({ source } = {}) {
+    const sessions = sessionService.resetAll();
+    anotar(source, 'every session, scenario counter and store reset');
+    return { reset: true, sessions_cleared: sessions };
+}
+
+async function setSessionRoutesActive({ session: id, active, exclusive = false, ...selector }, { source } = {}) {
+    const session = exigirSesion(id);
+    if (active === undefined) throw invalid('active is required');
+    const objetivo = await resolverRutas(selector);
+    sessionService.setOverrides(session, objetivo.map(r => r.id), active);
+
+    let apagadas = [];
+    if (active && exclusive) {
+        const overrides = sessionService.overridesOf(session);
+        const seleccionadas = new Set(objetivo.map(r => r.id));
+        const compiten = (await routesService.listRoutes({})).filter(otra =>
+            !seleccionadas.has(otra.id)
+            && sessionService.isActive(otra, overrides)
+            && objetivo.some(elegida => mismaPeticion(elegida, otra)));
+        sessionService.setOverrides(session, compiten.map(r => r.id), false);
+        apagadas = compiten.map(r => ({ id: r.id, method: r.tipo, path: r.ruta }));
+    }
+
+    anotar(source, `${objetivo.length} routes ${active ? 'enabled' : 'disabled'} in session ${session}`
+        + (apagadas.length ? `, ${apagadas.length} disabled there for colliding with them` : ''));
+    return {
+        session,
+        updated: objetivo.length,
+        active: !!active,
+        routes: objetivo.map(r => ({ id: r.id, method: r.tipo, path: r.ruta })),
+        deactivated: apagadas
+    };
+}
+
+function clearSessionRoutes({ session: id }, { source } = {}) {
+    const session = exigirSesion(id);
+    const cleared = sessionService.clearOverrides(session);
+    anotar(source, `route overrides of session ${session} cleared`);
+    return { session, cleared };
+}
+
+function getSessionStore({ session: id }) {
+    const session = exigirSesion(id);
+    return { session, store: sessionService.storeOf(session) };
+}
+
+function setSessionStore({ session: id, values, collections }, { source } = {}) {
+    const session = exigirSesion(id);
+    const store = { values: values || {}, collections: {} };
+    for (const [name, value] of Object.entries(collections || {})) {
+        const items = Array.isArray(value) ? value : (value && Array.isArray(value.items) ? value.items : []);
+        let seq = value && Number.isInteger(value.seq) ? value.seq : 0;
+        const conId = items.map(item => {
+            if (item && item.id !== undefined && item.id !== null) {
+                if (typeof item.id === 'number' && item.id > seq) seq = item.id;
+                return item;
+            }
+            seq += 1;
+            return { ...item, id: seq };
+        });
+        store.collections[name] = { seq, items: conId };
+    }
+    try {
+        sessionService.replaceStore(session, store);
+    } catch (e) {
+        throw invalid(e.message);
+    }
+    anotar(source, `store of session ${session} replaced`);
+    return { session, store: sessionService.storeOf(session) };
+}
+
+function setSessionStoreValue({ session: id, key, value }, { source } = {}) {
+    const session = exigirSesion(id);
+    if (!key) throw invalid('key is required');
+    try {
+        sessionService.setValue(session, key, value === undefined ? null : value);
+    } catch (e) {
+        throw invalid(e.message);
+    }
+    anotar(source, `store value ${key} set in session ${session}`);
+    return { session, key, value: value === undefined ? null : value };
+}
+
+function deleteSessionStoreValue({ session: id, key }, { source } = {}) {
+    const session = exigirSesion(id);
+    const deleted = sessionService.deleteValue(session, key);
+    anotar(source, `store value ${key} deleted in session ${session}`);
+    return { session, key, deleted };
+}
+
+function clearSessionStore({ session: id }, { source } = {}) {
+    const session = exigirSesion(id);
+    sessionService.clearStore(session);
+    anotar(source, `store of session ${session} cleared`);
+    return { session, cleared: true };
 }
 
 async function setRouteFaults(id, args, { source } = {}) {
@@ -907,7 +1036,8 @@ async function verifyCalls(args = {}) {
         method: args.method,
         status: args.status,
         bodyContains: args.body_contains,
-        since: args.since_ms
+        since: args.since_ms,
+        session: args.session
     }, {
         times: args.times,
         atLeast: args.at_least,
@@ -931,7 +1061,8 @@ function toLogFilters(args = {}) {
         search: args.search,
         routeId: args.route_id,
         minDuration: args.min_duration,
-        traceId: args.trace_id
+        traceId: args.trace_id,
+        session: args.session
     };
 }
 
@@ -1411,6 +1542,18 @@ module.exports = {
     setRouteSequence,
     resetRouteSequence,
     listScenarios,
+    listSessions,
+    getSession,
+    resetSession,
+    deleteSession,
+    resetEverything,
+    setSessionRoutesActive,
+    clearSessionRoutes,
+    getSessionStore,
+    setSessionStore,
+    setSessionStoreValue,
+    deleteSessionStoreValue,
+    clearSessionStore,
     setRouteFaults,
     setRouteRecording,
 

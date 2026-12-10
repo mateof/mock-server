@@ -690,7 +690,7 @@
     "groupShared": "Shared",
     "limitsTitle": "Limits worth knowing",
     "limitTimeout": "Each script gets 1 second; going over it makes the request return a 500.",
-    "limitSandbox": "No access to require, process, fs or the file system.",
+    "limitSandbox": "Scripts run in their own JavaScript engine: no require, process, fs, network or timers, and getting around the API does not reach the server. 32 MB of memory at most.",
     "limitBody": "The body is only re-serialized if you touch it: if you just read it, it is forwarded byte for byte.",
     "apiReqMethod": "HTTP method (read and write)",
     "apiReqPath": "Path that will be sent to the backend",
@@ -713,7 +713,10 @@
     "apiResRequest": "Data of the request that was sent (read only)",
     "apiVariables": "Share data between both scripts",
     "apiConsole": "Writes to the panel console",
-    "apiBase64": "Base64 encode and decode"
+    "apiBase64": "Base64 encode and decode",
+    "apiStore": "Keep data between requests (per session)",
+    "apiStoreCollection": "Collection with ids for a CRUD: insert, get, update, remove, list",
+    "apiSession": "Session of the request (X-Mock-Session header)"
   },
   "mcp": {
     "title": "MCP Connection",

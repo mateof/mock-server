@@ -138,7 +138,8 @@ const filtrosDeLog = (query = {}) => ({
     search: query.search,
     route_id: numero(query.route_id),
     trace_id: query.trace_id,
-    min_duration: numero(query.min_duration)
+    min_duration: numero(query.min_duration),
+    session: query.session
 });
 
 const API = { source: 'API' };
@@ -344,9 +345,51 @@ router.post('/logs/:id/mock', atiende(async (req) => control.createMockFromLogEn
 
 router.post('/verify/calls', atiende(async (req) => control.verifyCalls(req.body)));
 
-router.get('/scenarios', atiende(async () => control.listScenarios()));
+router.get('/scenarios', atiende(async (req) => control.listScenarios({ session: req.query.session })));
 
-router.post('/scenarios/reset', atiende(async (req) => control.resetRouteSequence({ id: numero(req.body.id) }, API)));
+router.post('/scenarios/reset', atiende(async (req) => control.resetRouteSequence({ id: numero(req.body.id), session: req.body.session }, API)));
+
+router.post('/reset', atiende(async () => control.resetEverything(API)));
+
+router.get('/sessions', atiende(async () => control.listSessions()));
+
+router.get('/sessions/:id', atiende(async (req) => control.getSession({ id: req.params.id })));
+
+router.delete('/sessions/:id', atiende(async (req) => control.deleteSession({ id: req.params.id }, API)));
+
+router.post('/sessions/:id/reset', atiende(async (req) => control.resetSession({ id: req.params.id }, API)));
+
+router.post('/sessions/:id/routes/activate', atiende(async (req) => control.setSessionRoutesActive({
+    session: req.params.id,
+    active: true,
+    exclusive: bool(req.body.exclusive) === true,
+    ...selector(req.body)
+}, API)));
+
+router.post('/sessions/:id/routes/deactivate', atiende(async (req) => control.setSessionRoutesActive({
+    session: req.params.id,
+    active: false,
+    ...selector(req.body)
+}, API)));
+
+router.delete('/sessions/:id/routes', atiende(async (req) => control.clearSessionRoutes({ session: req.params.id }, API)));
+
+router.get('/sessions/:id/store', atiende(async (req) => control.getSessionStore({ session: req.params.id })));
+
+router.put('/sessions/:id/store', atiende(async (req) => control.setSessionStore({ session: req.params.id, ...req.body }, API)));
+
+router.delete('/sessions/:id/store', atiende(async (req) => control.clearSessionStore({ session: req.params.id }, API)));
+
+router.put('/sessions/:id/store/:key', atiende(async (req) => control.setSessionStoreValue({
+    session: req.params.id,
+    key: req.params.key,
+    value: req.body.value
+}, API)));
+
+router.delete('/sessions/:id/store/:key', atiende(async (req) => control.deleteSessionStoreValue({
+    session: req.params.id,
+    key: req.params.key
+}, API)));
 
 // ===== ESPERA ACTIVA =====
 

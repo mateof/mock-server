@@ -100,6 +100,8 @@ A powerful HTTP mocking and proxying application built with Express.js and Node.
   - See [Scripting Documentation](docs/proxy-scripting.md) for details
 
 - **Stateful Scenarios** - Answer differently depending on how many times a route was called
+- **Sessions** - Tests running in parallel each get their own scenario counters, active routes and stored data, with an `X-Mock-Session` header. See [Sessions](docs/sessions.md)
+- **State Between Requests** - `ms.store` keeps values and collections across requests, for CRUD mocks that remember what was created
   - First `pending`, then `processing`, then `done`: what simulates a polling flow
   - A step can cover several consecutive calls, and the sequence can stick on the last or loop
   - `callCount` is also available inside conditional criteria and templates
@@ -350,6 +352,7 @@ podman compose up -d --build
 |----------|---------|-------------|
 | `PORT` | 3880 | Server port |
 | `TZ` | Europe/Madrid | Timezone |
+| `MOCK_SERVER_SESSION_TTL_MINUTES` | 60 | How long a session with no traffic keeps its counters, overrides and store |
 | `MOCK_SERVER_WAIT_TIMEOUT_MS` | 0 (no limit) | How long active wait holds a request before releasing it on its own, for routes that do not set their own limit |
 | `MOCK_SERVER_LOG_ENABLED` | true | Set to `false` to stop recording traffic |
 | `MOCK_SERVER_LOG_MAX_ROWS` | 50000 | Oldest entries are pruned past this |
