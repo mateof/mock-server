@@ -12,6 +12,12 @@
     "start": "env -u ELECTRON_RUN_AS_NODE electron .",
     "dev": "node scripts/stage.js && env -u ELECTRON_RUN_AS_NODE electron .",
     "dist": "node scripts/dist.js",
+    "dist:mac-arm64": "node scripts/dist.js mac-arm64",
+    "dist:mac-x64": "node scripts/dist.js mac-x64",
+    "dist:win-x64": "node scripts/dist.js win-x64",
+    "dist:linux-x64": "node scripts/dist.js linux-x64",
+    "dist:linux-arm64": "node scripts/dist.js linux-arm64",
+    "dist:all": "node scripts/dist.js all",
     "test": "node --test \"test/*.test.js\""
   },
   "devDependencies": {

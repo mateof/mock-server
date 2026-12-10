@@ -287,8 +287,10 @@ environment:
 cd desktop
 npm ci
 npm run dev                                   # run it from the source
-node scripts/dist.js                          # installer for this machine
-node scripts/dist.js mac-arm64 win-x64        # or name the targets: mac-arm64, mac-x64, win-x64, linux-x64, linux-arm64, all
+npm run dist                                  # installer for this machine
+npm run dist:mac-arm64                        # or one target: dist:mac-arm64, dist:mac-x64, dist:win-x64, dist:linux-x64, dist:linux-arm64
+npm run dist:all                              # every installer
+node scripts/dist.js mac-arm64 win-x64        # several targets in one go
 ```
 
 The installers land in `desktop/dist`. A version bump in `code/package.json` that reaches `main` publishes the image and a GitHub release with every installer.
