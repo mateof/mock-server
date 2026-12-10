@@ -30,6 +30,7 @@ const recordingService = require('./recording.service');
 const scenarioService = require('./scenario.service');
 const sessionService = require('./session.service');
 const contractService = require('./contract.service');
+const callbackService = require('./callback.service');
 const environmentService = require('./environment.service');
 const websocketService = require('./websocket.service');
 const versionService = require('./version.service');
@@ -212,6 +213,10 @@ function toRouteView(row, { detailed = false, includeDocs = false } = {}) {
             active: p.activo !== 0
         }));
         view.calls_so_far = scenarioService.llamadas(row.id);
+    }
+
+    if (Array.isArray(row.callbacks) && row.callbacks.length) {
+        view.callbacks = row.callbacks.map(callbackService.toView);
     }
 
     // Solo se asoma cuando hay algo configurado: en la inmensa mayoría de rutas
@@ -809,6 +814,25 @@ async function setWebsocketMessages(id, { messages }, { source } = {}) {
 
     anotar(source, `${messages.length} WebSocket message(s) on route ${id}`);
     return { updated: true, route: toRouteView(await routesService.getRoute(id), { detailed: true }) };
+}
+
+async function setRouteCallbacks(id, { callbacks }, { source } = {}) {
+    await exigirRuta(id);
+    if (!Array.isArray(callbacks)) throw invalid('callbacks must be an array (an empty one removes them all)');
+    await routesService.saveCallbacks(id, callbacks);
+    anotar(source, `${callbacks.length} callback(s) on route ${id}`);
+    return { updated: true, route: toRouteView(await routesService.getRoute(id), { detailed: true }) };
+}
+
+function listCallbacks({ route_id } = {}) {
+    const { pending, recent } = callbackService.list({ route_id });
+    return { pending_count: pending.length, pending, recent };
+}
+
+function cancelCallbacks({ id } = {}, { source } = {}) {
+    const cancelled = callbackService.cancel(id);
+    anotar(source, `${cancelled} pending callback(s) cancelled`);
+    return { cancelled };
 }
 
 async function setRouteSequence(id, { sequence, mode }, { source } = {}) {
@@ -1621,6 +1645,9 @@ module.exports = {
     setRouteSequence,
     resetRouteSequence,
     listScenarios,
+    setRouteCallbacks,
+    listCallbacks,
+    cancelCallbacks,
     listContracts,
     getContract,
     createContract,

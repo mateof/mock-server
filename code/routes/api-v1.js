@@ -269,6 +269,8 @@ router.post('/routes/:id/graphql-schema/import', atiende(async (req) => control.
 
 router.put('/routes/:id/websocket-messages', atiende(async (req) => control.setWebsocketMessages(req.params.id, req.body, API)));
 
+router.put('/routes/:id/callbacks', atiende(async (req) => control.setRouteCallbacks(req.params.id, req.body, API)));
+
 // ===== TAGS =====
 
 router.get('/tags', atiende(async () => control.listTags()));
@@ -407,6 +409,10 @@ router.delete('/sessions/:id/store/:key', atiende(async (req) => control.deleteS
 }, API)));
 
 // ===== ESPERA ACTIVA =====
+
+router.get('/callbacks', atiende(async (req) => control.listCallbacks({ route_id: numero(req.query.route_id) })));
+
+router.post('/callbacks/cancel', atiende(async (req) => control.cancelCallbacks(req.body, API)));
 
 router.get('/waiting', atiende(async () => control.listWaiting()));
 

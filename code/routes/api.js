@@ -240,6 +240,16 @@ router.get('/routes', function(req, res, next) {
     
 });
 
+router.get('/routes/:id', async function(req, res) {
+    try {
+        const ruta = await routesService.getRoute(req.params.id);
+        if (!ruta) return res.status(404).json({ error: `Route ${req.params.id} not found` });
+        res.json(ruta);
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
 router.post('/initTask', function(req, res, next) {
   const { id, customResponse } = req.body;
   semaphore.wakeUp(id, customResponse);
@@ -1683,6 +1693,8 @@ function contratoDesdePanel(fn) {
         }
     };
 }
+
+router.put('/routes/:id/callbacks', contratoDesdePanel((req) => control.setRouteCallbacks(req.params.id, req.body, PANEL)));
 
 router.get('/contracts', contratoDesdePanel(() => control.listContracts()));
 

@@ -131,7 +131,8 @@
       "sseHelp": "The body is the list of events in JSON. `delay` is how long to wait BEFORE sending that event. The connection closes when the list runs out, unless you turn on looping.",
       "docsHelp": "Instructions and notes about this route: what it simulates, how it is meant to be called, what to watch out for. Markdown is the convention. An assistant connected over MCP reads it before touching the route, and can write it too.",
       "waitTimeoutDesc": "With active wait, the request is released with its response once this time passes. 0 uses the server default (no limit unless configured).",
-      "contractValidationDesc": "Turn it off to try on this route things the OpenAPI contract does not allow."
+      "contractValidationDesc": "Turn it off to try on this route things the OpenAPI contract does not allow.",
+      "callbacksHelp": "After answering, the route calls these URLs, as a payment provider confirms a charge. URL, headers and body accept the data below. Network errors and 5xx are retried, and every delivery shows in the log and in the trace of the request that caused it."
     },
     "proxyTimeout": "Request Timeout",
     "proxyFallbacks": "Fallback Responses",
@@ -248,7 +249,22 @@
     "waitTimeout": "Release on its own after",
     "contractValidation": "Contract validation",
     "contractValidationInherit": "Whatever the contract says",
-    "contractValidationOff": "Off on this route"
+    "contractValidationOff": "Off on this route",
+    "callbacks": "Callbacks",
+    "callbacksEmpty": "No callbacks. Add one to have this route call another URL after answering.",
+    "callbackName": "Name",
+    "callbackActive": "Active",
+    "callbackMethod": "Method",
+    "callbackUrl": "URL",
+    "callbackDelay": "Delay (ms)",
+    "callbackRetries": "Retries",
+    "callbackWhen": "Only if (criteria)",
+    "callbackHeaders": "Headers (one per line, Name: value)",
+    "callbackBody": "Body",
+    "callbackSaveError": "Could not save the callbacks",
+    "callbacksRequest": "From the request",
+    "callbacksResponse": "From the answer sent",
+    "callbacksEnvironment": "From the active environment"
   },
   "responseTypes": {
     "json": "JSON",
@@ -387,7 +403,8 @@
     "importingGraphQLSchema": "Error importing GraphQL schema",
     "savingSequence": "Error saving the scenario",
     "generic": "Something went wrong",
-    "savingWSMessages": "Error saving the WebSocket messages"
+    "savingWSMessages": "Error saving the WebSocket messages",
+    "loadingRoute": "Could not load the whole route; do not save it, or its scenario would be lost"
   },
   "empty": {
     "noHeaders": "No headers configured",

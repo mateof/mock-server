@@ -1098,6 +1098,53 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Unprocessable' }
 
+  /routes/{id}/callbacks:
+    parameters:
+      - $ref: '#/components/parameters/RouteId'
+    put:
+      tags: [Route behaviour]
+      summary: Replace the callbacks of a route
+      description: |
+        Requests the route makes on its own after answering, as a payment provider calls back to
+        confirm. URL, header values and body accept `{{...}}` placeholders (the request as
+        `{{body.x}}`, `{{query.x}}`, `{{params.x}}`, `{{headers.x}}`, and the answer that was sent as
+        `{{response.status}}` and `{{response.body.x}}`) and `${VARIABLES}` from the active
+        environment. `when` is a criteria expression deciding whether to send it. Failed attempts
+        (network error or 5xx) are retried `retries` times. An empty array removes them all.
+      operationId: setRouteCallbacks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [callbacks]
+              properties:
+                callbacks:
+                  type: array
+                  items: { $ref: '#/components/schemas/CallbackInput' }
+            examples:
+              payment:
+                summary: Confirm a payment three seconds after it is created
+                value:
+                  callbacks:
+                    - name: confirmation
+                      url: '${APP_URL}/webhooks/payments'
+                      delay_ms: 3000
+                      body: '{"paymentId": {{response.body.id}}, "status": "CONFIRMED"}'
+      responses:
+        '200':
+          description: Applied
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated: { type: boolean }
+                  route: { $ref: '#/components/schemas/RouteDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   # ===== TAGS =====
 
   /tags:
@@ -2095,6 +2142,54 @@ paths:
                   key: { type: string }
                   deleted: { type: boolean }
 
+  /callbacks:
+    get:
+      tags: [Testing]
+      summary: Callbacks waiting to be sent, and the ones sent recently
+      operationId: listCallbacks
+      parameters:
+        - name: route_id
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Callbacks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pending_count: { type: integer }
+                  pending:
+                    type: array
+                    items: { $ref: '#/components/schemas/CallbackDelivery' }
+                  recent:
+                    type: array
+                    items: { $ref: '#/components/schemas/CallbackDelivery' }
+
+  /callbacks/cancel:
+    post:
+      tags: [Testing]
+      summary: Cancel pending callbacks
+      description: With `id`, only that one; without it, every pending callback.
+      operationId: cancelCallbacks
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id: { type: string }
+      responses:
+        '200':
+          description: Cancelled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cancelled: { type: integer }
+
   /waiting:
     get:
       tags: [Testing]
@@ -2459,6 +2554,46 @@ components:
         error: Route 42 not found
         code: not_found
 
+    CallbackInput:
+      type: object
+      required: [url]
+      properties:
+        name: { type: string }
+        active: { type: boolean, default: true }
+        method: { type: string, enum: [GET, POST, PUT, PATCH, DELETE], default: POST }
+        url: { type: string, description: 'http(s) URL. Placeholders and ${VARIABLES} allowed' }
+        headers:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              value: { type: string }
+        body: { type: string, description: 'Placeholders allowed. JSON bodies get content-type application/json' }
+        delay_ms: { type: integer, minimum: 0, maximum: 3600000, default: 0 }
+        timeout_ms: { type: integer, minimum: 100, maximum: 120000, default: 10000 }
+        retries: { type: integer, minimum: 0, maximum: 10, default: 0 }
+        retry_delay_ms: { type: integer, minimum: 0, default: 1000 }
+        when: { type: string, description: 'Criteria expression. The callback is only sent when it is true' }
+    CallbackDelivery:
+      type: object
+      properties:
+        id: { type: string }
+        route_id: { type: integer }
+        name: { type: string, nullable: true }
+        method: { type: string }
+        url: { type: string }
+        state: { type: string, enum: [pending, sending, delivered, failed, cancelled] }
+        status: { type: integer, nullable: true }
+        error: { type: string, nullable: true }
+        attempts: { type: integer }
+        session: { type: string }
+        trace_id: { type: string, nullable: true, description: The request that caused it }
+        scheduled_at: { type: string, format: date-time }
+        due_at: { type: string, format: date-time }
+        sent_at: { type: string, format: date-time }
+        request_body: { type: string, nullable: true }
+        response_body: { type: string, nullable: true }
     ContractViolation:
       type: object
       properties:
@@ -2775,6 +2910,9 @@ components:
             graphql_operations:
               type: array
               items: { type: object }
+            callbacks:
+              type: array
+              items: { $ref: '#/components/schemas/CallbackInput' }
             websocket_messages:
               type: array
               items: { type: object }

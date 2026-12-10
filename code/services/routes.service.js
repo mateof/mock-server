@@ -18,6 +18,8 @@ const criteriaService = require('./criteria-evaluator.service');
 const graphqlService = require('./graphql.service');
 const faultService = require('./fault.service');
 const scenarioService = require('./scenario.service');
+const callbackService = require('./callback.service');
+const transferService = require('./transfer.service');
 const websocketService = require('./websocket.service');
 const proxyMiddleware = require('../middlewares/proxy.middleware');
 const config = require('./paths');
@@ -303,6 +305,7 @@ async function getRoute(id) {
 
     route.conditions = await sqliteService.getConditionalResponses(routeId);
     route.sequence = await sqliteService.getAllRouteSequence(routeId);
+    route.callbacks = await callbackService.listFor(routeId);
 
     if (route.tiporespuesta === 'proxy') {
         route.fallbacks = await sqliteService.getAllProxyFallbacks(routeId);
@@ -442,6 +445,7 @@ async function deleteRoute(id) {
         });
     }
 
+    await transferService.deleteRouteChildren(routeId);
     await dbRun('DELETE FROM rutas WHERE id = ?', [routeId]);
     console.log(`[ROUTES] Ruta ${routeId} eliminada`);
     await proxyMiddleware.reloadProxyConfigs();
@@ -678,6 +682,15 @@ async function saveWebSocketMessages(routeId, messages) {
     return messages.length;
 }
 
+async function saveCallbacks(routeId, callbacks) {
+    try {
+        return await callbackService.save(Number(routeId), callbacks);
+    } catch (e) {
+        if (e instanceof callbackService.CallbackValidationError) throw new RouteValidationError(e.message);
+        throw e;
+    }
+}
+
 // ===== ORDEN =====
 
 /**
@@ -763,6 +776,9 @@ async function duplicateRoute(id, newPath) {
     const pasos = await sqliteService.getAllRouteSequence(Number(id));
     if (pasos.length) await sqliteService.saveRouteSequence(nuevoId, pasos);
 
+    const callbacks = await callbackService.listFor(Number(id));
+    if (callbacks.length) await callbackService.save(nuevoId, callbacks.map(callbackService.toView));
+
     if (isProxy) {
         const fallbacks = await sqliteService.getAllProxyFallbacks(Number(id));
         if (fallbacks.length) {
@@ -823,6 +839,7 @@ module.exports = {
     saveGraphQLProxyUrl,
     importGraphQLSchema,
     saveWebSocketMessages,
+    saveCallbacks,
     reorderRoutes,
     duplicateRoute
 };

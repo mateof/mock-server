@@ -131,7 +131,8 @@
       "sseHelp": "El cuerpo es la lista de eventos en JSON. `delay` es lo que se espera ANTES de mandar ese evento. Al acabar se cierra la conexión, salvo que actives el bucle.",
       "docsHelp": "Instrucciones y notas sobre esta ruta: qué simula, cómo se espera que la llamen, con qué hay que tener cuidado. Se escribe en markdown por convenio. Un asistente conectado por MCP la lee antes de tocar la ruta y puede escribirla él mismo.",
       "waitTimeoutDesc": "Con espera activa, la petición se suelta sola con su respuesta al cumplirse este tiempo. 0 usa el valor del servidor (sin límite si no se ha configurado).",
-      "contractValidationDesc": "Desactívala para probar en esta ruta cosas que el contrato OpenAPI no permite."
+      "contractValidationDesc": "Desactívala para probar en esta ruta cosas que el contrato OpenAPI no permite.",
+      "callbacksHelp": "Después de responder, la ruta llama a estas URL, como una pasarela de pago que confirma un cobro. URL, cabeceras y cuerpo aceptan los datos de abajo. Los errores de red y los 5xx se reintentan, y cada envío aparece en el log y en la traza de la petición que lo provocó."
     },
     "proxyTimeout": "Timeout de Petición",
     "proxyFallbacks": "Respuestas de Fallback",
@@ -248,7 +249,22 @@
     "waitTimeout": "Liberar sola tras",
     "contractValidation": "Validación contra el contrato",
     "contractValidationInherit": "La que diga el contrato",
-    "contractValidationOff": "Desactivada en esta ruta"
+    "contractValidationOff": "Desactivada en esta ruta",
+    "callbacks": "Callbacks",
+    "callbacksEmpty": "Sin callbacks. Añade uno para que esta ruta llame a otra URL después de responder.",
+    "callbackName": "Nombre",
+    "callbackActive": "Activo",
+    "callbackMethod": "Método",
+    "callbackUrl": "URL",
+    "callbackDelay": "Retardo (ms)",
+    "callbackRetries": "Reintentos",
+    "callbackWhen": "Solo si (criterio)",
+    "callbackHeaders": "Cabeceras (una por línea, Nombre: valor)",
+    "callbackBody": "Cuerpo",
+    "callbackSaveError": "No se pudieron guardar los callbacks",
+    "callbacksRequest": "De la petición",
+    "callbacksResponse": "De la respuesta enviada",
+    "callbacksEnvironment": "Del entorno activo"
   },
   "responseTypes": {
     "json": "JSON",
@@ -387,7 +403,8 @@
     "importingGraphQLSchema": "Error importando schema GraphQL",
     "savingSequence": "Error guardando el escenario",
     "generic": "Ha ocurrido un error",
-    "savingWSMessages": "Error guardando los mensajes de WebSocket"
+    "savingWSMessages": "Error guardando los mensajes de WebSocket",
+    "loadingRoute": "No se pudo cargar la ruta completa; no la guardes para no perder su escenario"
   },
   "empty": {
     "noHeaders": "No hay headers configurados",

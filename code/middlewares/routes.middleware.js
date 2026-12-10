@@ -11,6 +11,7 @@ const scenarioService = require('../services/scenario.service');
 const sessionService = require('../services/session.service');
 const traceContext = require('../services/trace-context');
 const contractService = require('../services/contract.service');
+const callbackService = require('../services/callback.service');
 const scriptRunner = require('../services/script-runner.service');
 const sseService = require('../services/sse.service');
 const moment = require("moment");
@@ -593,6 +594,20 @@ async function checkRoute(req, res, next) {
             }
             res.setHeader(contractService.RESULT_HEADER, contractService.headerSummary(contrato.violations.length, enRespuesta.length));
         }
+
+        const trazaDeLaPeticion = traceContext.traceId();
+        const cuerpoEnviado = ['file', 'sse', 'graphql', 'websocket'].includes(responseType) ? null : responseBody;
+        res.once('finish', () => {
+            callbackService.schedule({
+                routeId: rute.id,
+                req,
+                params: extractPathParams(rute, url),
+                response: { status: res.statusCode, body: cuerpoEnviado, headers: res.getHeaders() },
+                session: sesion,
+                traceId: trazaDeLaPeticion,
+                callCount: numeroLlamada
+            }).catch((e) => console.error(`[CALLBACK] No se pudieron programar: ${e.message}`));
+        });
 
         // Aplicar headers inline si vienen como JSON object
         if (customResponse && customResponse.headers) {

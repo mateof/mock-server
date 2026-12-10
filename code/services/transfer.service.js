@@ -21,10 +21,11 @@ const CHILDREN = [
         nested: { key: 'conditions', table: 'proxy_fallback_conditions', element: 'condition', foreignKey: 'fallback_id' }
     },
     { key: 'graphqlOperations', table: 'graphql_operations', element: 'operation', foreignKey: 'route_id' },
-    { key: 'websocketMessages', table: 'websocket_messages', element: 'wsMessage', foreignKey: 'route_id' }
+    { key: 'websocketMessages', table: 'websocket_messages', element: 'wsMessage', foreignKey: 'route_id' },
+    { key: 'callbacks', table: 'route_callbacks', element: 'callback', foreignKey: 'route_id' }
 ];
 
-const ARRAY_ELEMENTS = new Set(['route', 'tag', 'file', 'condition', 'step', 'fallback', 'operation', 'wsMessage']);
+const ARRAY_ELEMENTS = new Set(['route', 'tag', 'file', 'condition', 'step', 'fallback', 'operation', 'wsMessage', 'callback']);
 
 function db() {
     return sqliteService.getDatabase();
@@ -245,6 +246,10 @@ async function insert(table, record, fixed = {}, options = {}) {
 }
 
 async function deleteChildren(routeId) {
+    return deleteRouteChildren(routeId);
+}
+
+async function deleteRouteChildren(routeId) {
     for (const spec of CHILDREN) {
         if (spec.nested) {
             await run(
@@ -390,6 +395,7 @@ function manifestFor(data, format, includeFiles) {
 module.exports = {
     CHILDREN,
     EXPORT_VERSION,
+    deleteRouteChildren,
     buildExport,
     importData,
     importZip,

@@ -368,6 +368,39 @@ function buildServer() {
         search: z.string().optional()
     };
 
+    server.registerTool('set_route_callbacks', {
+        title: 'Make a route call back',
+        description: "Requests a route makes on its own after answering, as a payment provider calls back to confirm a payment or a job queue reports it finished. Each callback has a url, method, headers, body, delay_ms, retries and an optional 'when' criteria. url, header values and body accept placeholders: the request as {{body.x}}, {{query.x}}, {{params.x}}, {{headers.x}}, the answer sent as {{response.status}} and {{response.body.x}}, plus generators like {{uuid()}}, and ${VARIABLES} from the active environment (use one for the address of the app under test instead of hardcoding it). Network errors and 5xx are retried. Deliveries show in the log and in the trace of the request that caused them. An empty list removes them.",
+        inputSchema: {
+            id: z.number(),
+            callbacks: z.array(z.object({
+                name: z.string().optional(),
+                active: z.boolean().optional(),
+                method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
+                url: z.string(),
+                headers: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
+                body: z.string().optional(),
+                delay_ms: z.number().optional(),
+                timeout_ms: z.number().optional(),
+                retries: z.number().optional(),
+                retry_delay_ms: z.number().optional(),
+                when: z.string().optional().describe('Criteria expression, e.g. body.amount > 100')
+            }))
+        }
+    }, async ({ id, callbacks }) => run('set_route_callbacks', async () => ok(await control.setRouteCallbacks(id, { callbacks }, MCP))));
+
+    server.registerTool('list_callbacks', {
+        title: 'Callbacks pending and sent',
+        description: 'What callbacks are waiting for their delay, and how the recent ones went: target, status, attempts and the bodies sent and received. Use it to check that the app under test was called back as expected.',
+        inputSchema: { route_id: z.number().optional() }
+    }, async (args) => run('list_callbacks', async () => ok(control.listCallbacks(args))));
+
+    server.registerTool('cancel_callbacks', {
+        title: 'Cancel pending callbacks',
+        description: 'Stops callbacks that have not been sent yet. With an id only that one, without it all of them.',
+        inputSchema: { id: z.string().optional() }
+    }, async (args) => run('cancel_callbacks', async () => ok(control.cancelCallbacks(args, MCP))));
+
     server.registerTool('list_contracts', {
         title: 'List API contracts',
         description: "OpenAPI documents the server checks traffic against. Each one has a mode: 'off', 'report' (violations are flagged in the trace, the log and the X-Mock-Contract header, but the answer goes out as usual) or 'enforce' (a request that breaks the contract gets a 400, like the real API). Responses are only ever flagged. Use this before switching a mock to something the API would reject.",

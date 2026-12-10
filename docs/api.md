@@ -176,6 +176,7 @@ document at `/api/v1/openapi.json` and `/api/v1/openapi.yaml`.
 | PUT | `/api/v1/routes/{id}/graphql-operations` | Operations of a GraphQL route |
 | POST | `/api/v1/routes/{id}/graphql-schema/import` | Generate them by introspection |
 | PUT | `/api/v1/routes/{id}/websocket-messages` | Handlers of a WebSocket route |
+| PUT | `/api/v1/routes/{id}/callbacks` | Requests the route makes after answering |
 
 ### Tags and environments
 
@@ -216,6 +217,8 @@ document at `/api/v1/openapi.json` and `/api/v1/openapi.yaml`.
 | GET / PUT / DELETE | `/api/v1/sessions/{id}/store` | Read, seed or empty a session's `ms.store` |
 | PUT / DELETE | `/api/v1/sessions/{id}/store/{key}` | One value of it |
 | POST | `/api/v1/routes/try` | Call a route through this server and see the answer |
+| GET | `/api/v1/callbacks` | Callbacks pending and sent, see [Callbacks](callbacks.md) |
+| POST | `/api/v1/callbacks/cancel` | Stop pending callbacks |
 | GET | `/api/v1/waiting` | Requests held by active wait |
 | POST | `/api/v1/waiting/release` | Let one (or all of them) continue |
 

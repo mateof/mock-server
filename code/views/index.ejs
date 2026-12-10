@@ -321,6 +321,7 @@
 
 <script src="/js/logs.js"></script>
 <script src="/js/contracts.js"></script>
+<script src="/js/callbacks-editor.js"></script>
 <script src="/js/socket.io.js"></script>
 
 <script>
@@ -6557,10 +6558,27 @@
     document.getElementById("sseLoop").checked = false;
     sequenceRouteId = null;
     clearSequence();
+    CallbacksEditor.limpiar();
     updateFaultsFields();
     updateTemplatingFields();
     clearFallbacks();
     ProxyTransform.clearAll();
+  }
+
+  async function cargarHijosDeRuta(id, modo) {
+    const boton = document.getElementById('botoneditar');
+    boton.disabled = true;
+    try {
+      const respuesta = await fetch(`/api/routes/${id}`);
+      if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+      const completa = await respuesta.json();
+      if (sequenceRouteId !== id) return;
+      setSequence(completa.sequence, modo);
+      CallbacksEditor.fijar(completa.callbacks);
+      boton.disabled = false;
+    } catch (e) {
+      showToast(t('errors.loadingRoute') + ': ' + e.message, 'error');
+    }
   }
 
   function valuesForModal(obj) {
@@ -6588,7 +6606,9 @@
     document.getElementById("mockScript").value = obj.mock_script || '';
     document.getElementById("sseLoop").checked = obj.sse_loop === 1;
     sequenceRouteId = obj.id;
-    setSequence(obj.sequence, obj.sequence_mode);
+    setSequence([], obj.sequence_mode);
+    CallbacksEditor.limpiar();
+    cargarHijosDeRuta(obj.id, obj.sequence_mode);
     updateFaultsFields();
     updateTemplatingFields();
     document.getElementById("tiporespuesta").value = obj.tiporespuesta;
@@ -6720,6 +6740,9 @@
       // Guardar el escenario, si lo hay
       if (result.id && getSequence().length > 0) {
         await saveSequenceFor(result.id);
+      }
+      if (result.id && CallbacksEditor.obtener().length > 0) {
+        await CallbacksEditor.guardar(result.id);
       }
 
       // Guardar condiciones si hay alguna
@@ -6857,6 +6880,7 @@
     if (response.status === 200) {
       // Siempre, también vacío: es como se quita un escenario que ya existía
       await saveSequenceFor(id);
+      await CallbacksEditor.guardar(id);
 
       // Guardar condiciones
       const conditions = getConditions();

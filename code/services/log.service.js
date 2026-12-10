@@ -61,7 +61,7 @@ function record(entrada) {
         details: entrada.details ? recortar(entrada.details) : null,
         trace_id: trazaId,
         step: entrada.step || null,
-        seq: trazaId ? traceContext.siguienteOrden() : null,
+        seq: entrada.seq !== undefined ? entrada.seq : (trazaId ? traceContext.siguienteOrden() : null),
         session: entrada.session || traceContext.session()
     });
 

@@ -599,6 +599,29 @@ async function createTables(newdb) {
 
     await new Promise((resolve) => {
         newdb.exec(`
+            CREATE TABLE IF NOT EXISTS route_callbacks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                route_id INTEGER NOT NULL,
+                orden INTEGER DEFAULT 0,
+                nombre TEXT,
+                activo INTEGER DEFAULT 1,
+                method TEXT NOT NULL DEFAULT 'POST',
+                url TEXT NOT NULL,
+                headers TEXT,
+                body TEXT,
+                delay_ms INTEGER DEFAULT 0,
+                timeout_ms INTEGER DEFAULT 10000,
+                retries INTEGER DEFAULT 0,
+                retry_delay_ms INTEGER DEFAULT 1000,
+                criteria TEXT,
+                FOREIGN KEY (route_id) REFERENCES rutas(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_route_callbacks_route ON route_callbacks(route_id, orden);
+        `, () => resolve());
+    });
+
+    await new Promise((resolve) => {
+        newdb.exec(`
             CREATE TABLE IF NOT EXISTS contracts (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
