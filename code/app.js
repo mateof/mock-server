@@ -26,6 +26,7 @@ const mcpService = require('./services/mcp.service');
 const traceService = require('./services/trace.service');
 const accessService = require('./services/access.service');
 const sandboxService = require('./services/sandbox.service');
+const contractService = require('./services/contract.service');
 
 // ===== MIDDLEWARES =====
 const routesMiddleware = require('./middlewares/routes.middleware');
@@ -249,6 +250,7 @@ server.on('listening', () => {
   // El entorno activo se carga en memoria: la sustitución corre en el camino
   // de respuesta de cada petición y no puede consultar SQLite cada vez
   await environmentService.recargar();
+  await contractService.reload().catch((e) => console.error(`[APP] Contratos: ${e.message}`));
 
   console.log('[APP] Inicializando servicio de auto-importación...');
   await autoImportService.init(sqliteService);

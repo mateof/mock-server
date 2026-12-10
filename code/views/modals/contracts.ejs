@@ -1,0 +1,67 @@
+<div class="modal fade modal-modern" id="contractsModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="fa fa-check-square-o me-2"></i><%= __('contracts.title') %></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+
+      <div class="modal-body">
+        <div class="env-help">
+          <i class="fa fa-info-circle"></i>
+          <span><%= __('contracts.help') %></span>
+        </div>
+
+        <div id="contractsList" class="contracts-list"></div>
+        <div id="contractsEmpty" class="empty-state" style="padding: 1.5rem; display: none;">
+          <p style="margin: 0; color: var(--text-muted);"><%= __('contracts.empty') %></p>
+        </div>
+
+        <details class="contracts-add" id="contractsAdd">
+          <summary><i class="fa fa-plus"></i> <%= __('contracts.add') %></summary>
+          <div class="row g-3 mt-1">
+            <div class="col-md-5">
+              <label class="form-label-modern" for="contractName"><%= __('contracts.name') %></label>
+              <input type="text" class="form-control-modern" id="contractName" placeholder="<%= __('contracts.namePlaceholder') %>">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label-modern" for="contractBasePath"><%= __('contracts.basePath') %></label>
+              <input type="text" class="form-control-modern" id="contractBasePath" placeholder="/v1">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label-modern" for="contractMode"><%= __('contracts.mode') %></label>
+              <select class="form-control-modern" id="contractMode">
+                <option value="report"><%= __('contracts.modeReport') %></option>
+                <option value="enforce"><%= __('contracts.modeEnforce') %></option>
+                <option value="off"><%= __('contracts.modeOff') %></option>
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="form-label-modern" for="contractUrl"><%= __('contracts.source') %></label>
+              <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
+                <input type="url" class="form-control-modern" id="contractUrl" placeholder="https://…/openapi.yaml" style="flex: 1; min-width: 240px;">
+                <label class="btn-modern btn-modern-secondary btn-sm mb-0" for="contractFile">
+                  <i class="fa fa-folder-open"></i> <%= __('contracts.fromFile') %>
+                </label>
+                <input type="file" id="contractFile" accept=".json,.yaml,.yml" style="display: none;" onchange="ContractsModule.leerFichero(this)">
+              </div>
+              <textarea class="form-control-modern font-monospace" id="contractContent" rows="8" placeholder="<%= __('contracts.pastePlaceholder') %>"></textarea>
+              <div class="form-text"><%= __('contracts.sourceHelp') %></div>
+            </div>
+            <div class="col-12 d-flex justify-content-end">
+              <button type="button" class="btn-modern btn-modern-primary" id="contractCreate" onclick="ContractsModule.crear()">
+                <i class="fa fa-plus"></i> <%= __('contracts.create') %>
+              </button>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn-modern btn-modern-secondary" data-bs-dismiss="modal">
+          <%= __('buttons.close') %>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>

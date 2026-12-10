@@ -65,6 +65,7 @@ const routeFields = {
     active: z.boolean().optional(),
     wait_mode: z.boolean().optional().describe('Active wait: holds the request until it is released from the panel'),
     wait_timeout_ms: z.number().int().min(0).optional().describe('With active wait, release the request on its own after this many ms with the response it was going to send. 0 uses the server default (MOCK_SERVER_WAIT_TIMEOUT_MS), which is no limit unless set'),
+    contract_validation: z.enum(['inherit', 'off']).optional().describe("'off' exempts this route from contract validation, for trying things the API contract does not allow. 'inherit' (default) follows the contract's mode"),
     custom_headers: z.array(headerRuleSchema).optional().describe('RESPONSE headers'),
     // El id lo pone el registro, no quien llama: pedirlo obligaba al asistente a
     // inventarse uno que no casaba con nada, y el filtro del panel casa por id
@@ -366,6 +367,60 @@ function buildServer() {
         response_type: z.string().optional(),
         search: z.string().optional()
     };
+
+    server.registerTool('list_contracts', {
+        title: 'List API contracts',
+        description: "OpenAPI documents the server checks traffic against. Each one has a mode: 'off', 'report' (violations are flagged in the trace, the log and the X-Mock-Contract header, but the answer goes out as usual) or 'enforce' (a request that breaks the contract gets a 400, like the real API). Responses are only ever flagged. Use this before switching a mock to something the API would reject.",
+        inputSchema: {}
+    }, async () => run('list_contracts', async () => ok(await control.listContracts())));
+
+    server.registerTool('add_contract', {
+        title: 'Add an API contract',
+        description: 'Stores an OpenAPI 3.0/3.1 or Swagger 2.0 document so requests to matching paths are checked against it. Give the document in content (JSON or YAML) or a url. base_path is the prefix of the paths, taken from servers[0].url when omitted.',
+        inputSchema: {
+            name: z.string().optional(),
+            content: z.string().optional(),
+            url: z.string().optional(),
+            mode: z.enum(['off', 'report', 'enforce']).optional().describe("Default 'report'"),
+            base_path: z.string().optional(),
+            validate_responses: z.boolean().optional().describe('Also flag responses that break the contract. Default true')
+        }
+    }, async (args) => run('add_contract', async () => ok(await control.createContract(args, MCP))));
+
+    server.registerTool('update_contract', {
+        title: 'Change an API contract',
+        description: "Switch a contract's mode (off to stop checking it, report to only flag, enforce to answer 400 like the real API), its prefix, whether responses are checked, or replace its document. To exempt a single route instead, set contract_validation 'off' on it with update_route; to exempt one request, send X-Mock-Contract: off.",
+        inputSchema: {
+            id: z.string(),
+            name: z.string().optional(),
+            mode: z.enum(['off', 'report', 'enforce']).optional(),
+            base_path: z.string().optional(),
+            validate_responses: z.boolean().optional(),
+            content: z.string().optional(),
+            url: z.string().optional()
+        }
+    }, async ({ id, ...rest }) => run('update_contract', async () => ok(await control.updateContract(id, rest, MCP))));
+
+    server.registerTool('delete_contract', {
+        title: 'Remove an API contract',
+        description: 'Stops checking traffic against this contract and forgets it.',
+        inputSchema: { id: z.string() }
+    }, async (args) => run('delete_contract', async () => ok(await control.deleteContract(args.id, MCP))));
+
+    server.registerTool('validate_against_contract', {
+        title: 'Check a request against the contracts',
+        description: 'Tells whether a request (and optionally a response) would satisfy the active contracts, without sending anything: which operation it matches and every violation, with where it is (body, query, header) and why. Use it before configuring a mock, to know whether the API itself would accept what you are about to simulate.',
+        inputSchema: {
+            method: z.string(),
+            path: z.string(),
+            headers: z.record(z.string()).optional(),
+            query: z.record(z.any()).optional(),
+            body: z.any().optional(),
+            status: z.number().optional().describe('Also check a response with this status'),
+            response: z.any().optional(),
+            response_content_type: z.string().optional()
+        }
+    }, async (args) => run('validate_against_contract', async () => ok(await control.validateAgainstContract(args))));
 
     server.registerTool('list_sessions', {
         title: 'List test sessions',

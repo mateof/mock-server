@@ -505,6 +505,15 @@
                 <div class="form-text"><%= __('form.help.waitTimeoutDesc') %></div>
               </div>
 
+              <div class="mb-3" id="divContractValidation" data-section="comportamiento">
+                <label class="form-label-modern" for="contractValidation"><%= __('form.contractValidation') %></label>
+                <select class="form-control-modern" id="contractValidation" name="contractValidation" style="max-width: 320px;">
+                  <option value="inherit"><%= __('form.contractValidationInherit') %></option>
+                  <option value="off"><%= __('form.contractValidationOff') %></option>
+                </select>
+                <div class="form-text"><%= __('form.help.contractValidationDesc') %></div>
+              </div>
+
               <!-- Ruta Activa -->
               <div class="alert-modern alert-modern-info" id="divActivo" data-section="comportamiento">
                 <i class="fa fa-power-off alert-icon" aria-hidden="true"></i>

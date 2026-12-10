@@ -29,6 +29,9 @@
             <button type="button" class="dropdown-item-modern" onclick="openImportModal(); closeToolsDropdown();">
               <i class="fa fa-upload"></i> <%= __('routes.importOpenApi') %>
             </button>
+            <button type="button" class="dropdown-item-modern" onclick="ContractsModule.abrir(); closeToolsDropdown();">
+              <i class="fa fa-check-square-o"></i> <%= __('contracts.title') %>
+            </button>
             <button type="button" class="dropdown-item-modern" onclick="openExportImportModal(); closeToolsDropdown();">
               <i class="fa fa-exchange"></i> <%= __('exportImport.title') %>
             </button>
@@ -314,8 +317,10 @@
 <%- include('modals/ws-clients') %>
 <%- include('modals/ws-tester') %>
 <%- include('modals/logs') %>
+<%- include('modals/contracts') %>
 
 <script src="/js/logs.js"></script>
+<script src="/js/contracts.js"></script>
 <script src="/js/socket.io.js"></script>
 
 <script>
@@ -6518,6 +6523,7 @@
     document.getElementById("tiporespuesta").value = 'json';
     document.getElementById("esperaActiva").checked = false;
     document.getElementById("waitTimeoutMs").value = '0';
+    document.getElementById("contractValidation").value = 'inherit';
     document.getElementById("rutaActiva").checked = true;
     document.getElementById("isRegex").checked = false;
     document.getElementById("regexTestUrl").value = '';
@@ -6588,6 +6594,7 @@
     document.getElementById("tiporespuesta").value = obj.tiporespuesta;
     document.getElementById("esperaActiva").checked = obj.esperaActiva ?? false;
     document.getElementById("waitTimeoutMs").value = obj.wait_timeout_ms || 0;
+    document.getElementById("contractValidation").value = obj.contract_validation === 'off' ? 'off' : 'inherit';
     document.getElementById("rutaActiva").checked = obj.activo !== 0;
     document.getElementById("isRegex").checked = obj.isRegex === 1;
     updateCodeDescription();
@@ -6652,6 +6659,7 @@
     formData.append('tiporespuesta', tiporespuesta);
     formData.append('esperaActiva', esperaActiva);
     formData.append('waitTimeoutMs', document.getElementById("waitTimeoutMs").value || 0);
+    formData.append('contractValidation', document.getElementById("contractValidation").value);
     formData.append('activo', activo);
     formData.append('isRegex', isRegex);
     if (customHeaders) {
@@ -6787,6 +6795,7 @@
     formData.append('tiporespuesta', tiporespuesta);
     formData.append('esperaActiva', esperaActiva);
     formData.append('waitTimeoutMs', document.getElementById("waitTimeoutMs").value || 0);
+    formData.append('contractValidation', document.getElementById("contractValidation").value);
     formData.append('activo', activo);
     formData.append('isRegex', isRegex);
     if (customHeaders) {
@@ -7714,6 +7723,23 @@
       const data = await response.json();
 
       if (data.success) {
+        if (document.getElementById('importKeepContract').checked && importPreviewData.source) {
+          try {
+            const contrato = await fetch('/api/contracts', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                name: importPreviewData.specInfo && importPreviewData.specInfo.title,
+                content: importPreviewData.source,
+                base_path: '/' + document.getElementById('importBasePath').value.trim().replace(/^\/+/, ''),
+                mode: 'report'
+              })
+            });
+            if (!contrato.ok) throw new Error((await contrato.json()).error);
+          } catch (e) {
+            showToast(t('contracts.loadError') + ': ' + e.message, 'error');
+          }
+        }
         tabla.ajax.reload(null, false);
         $('#importOpenApiModal').modal('hide');
         showToast(`${t('import.successMessage')}: ${data.imported} ${t('import.importedCount')}` +

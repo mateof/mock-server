@@ -204,6 +204,9 @@ document at `/api/v1/openapi.json` and `/api/v1/openapi.yaml`.
 | GET | `/api/v1/scenarios` | Scenarios in progress |
 | POST | `/api/v1/scenarios/reset` | Restart them |
 | POST | `/api/v1/reset` | Forget every session, scenario counter and store |
+| GET / POST | `/api/v1/contracts` | OpenAPI contracts traffic is checked against, see [Contracts](contracts.md) |
+| GET / PATCH / DELETE | `/api/v1/contracts/{id}` | One contract: mode, prefix, document |
+| POST | `/api/v1/contracts/validate` | Would the API accept this request and response? Nothing is sent |
 | GET | `/api/v1/sessions` | Test sessions seen recently (`X-Mock-Session`), see [Sessions](sessions.md) |
 | GET / DELETE | `/api/v1/sessions/{id}` | One session, or forget it |
 | POST | `/api/v1/sessions/{id}/reset` | Start a session over |

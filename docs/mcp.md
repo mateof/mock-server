@@ -81,6 +81,9 @@ The server is stateless on purpose. A tool-only server needs nothing between cal
 | `set_websocket_messages` | Sets the on-connect, on-message and periodic handlers |
 | `set_route_sequence` | Stateful scenario: answers by call number, for polling flows |
 | `reset_route_sequence` | Puts a scenario back to its first step, in one session or in all of them |
+| `list_contracts` | OpenAPI contracts traffic is checked against, and their mode |
+| `add_contract` / `update_contract` / `delete_contract` | Manage them: report, enforce or off |
+| `validate_against_contract` | Would the API accept this request (and response)? Nothing is sent |
 | `list_sessions` | Test sessions seen recently (`X-Mock-Session`) |
 | `get_session` | Counters, route overrides and stored data of one session |
 | `reset_session` | Starts a session over, or every session without an id |

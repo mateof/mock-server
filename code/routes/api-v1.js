@@ -351,6 +351,21 @@ router.post('/scenarios/reset', atiende(async (req) => control.resetRouteSequenc
 
 router.post('/reset', atiende(async () => control.resetEverything(API)));
 
+router.get('/contracts', atiende(async () => control.listContracts()));
+
+router.post('/contracts', atiende(async (req, res) => {
+    res.status(201);
+    return control.createContract(req.body, API);
+}));
+
+router.post('/contracts/validate', atiende(async (req) => control.validateAgainstContract(req.body)));
+
+router.get('/contracts/:id', atiende(async (req) => control.getContract({ id: req.params.id, include_document: bool(req.query.include_document) === true })));
+
+router.patch('/contracts/:id', atiende(async (req) => control.updateContract(req.params.id, req.body, API)));
+
+router.delete('/contracts/:id', atiende(async (req) => control.deleteContract(req.params.id, API)));
+
 router.get('/sessions', atiende(async () => control.listSessions()));
 
 router.get('/sessions/:id', atiende(async (req) => control.getSession({ id: req.params.id })));

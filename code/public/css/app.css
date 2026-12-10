@@ -5454,3 +5454,81 @@ table.dataTable.no-footer {
     justify-content: center;
   }
 }
+
+.contracts-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    margin-bottom: 1rem;
+}
+
+.contract-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--border-radius-sm);
+    background: var(--bg-card);
+}
+
+.contract-card.contract-off {
+    opacity: 0.65;
+}
+
+.contract-name {
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.contract-meta {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.contract-error {
+    color: var(--danger);
+}
+
+.contract-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.75rem;
+}
+
+.contract-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    margin: 0;
+}
+
+.contract-field input {
+    width: 120px;
+}
+
+.contract-check {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    margin: 0 0 0.35rem;
+}
+
+.contracts-add {
+    border: 1px dashed var(--border-color);
+    border-radius: var(--border-radius-sm);
+    padding: 0.75rem 0.9rem;
+}
+
+.contracts-add summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--text-primary);
+}

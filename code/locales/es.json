@@ -130,7 +130,8 @@
       "mockScriptHelp": "Transforma la respuesta con JavaScript antes de enviarla. Corre el último: ve el cuerpo definitivo, después de las condiciones, el escenario y la plantilla. Puede leer la petición con ms.request.json() y cambiar la respuesta con ms.response.code, ms.response.headers y ms.response.setBody().",
       "sseHelp": "El cuerpo es la lista de eventos en JSON. `delay` es lo que se espera ANTES de mandar ese evento. Al acabar se cierra la conexión, salvo que actives el bucle.",
       "docsHelp": "Instrucciones y notas sobre esta ruta: qué simula, cómo se espera que la llamen, con qué hay que tener cuidado. Se escribe en markdown por convenio. Un asistente conectado por MCP la lee antes de tocar la ruta y puede escribirla él mismo.",
-      "waitTimeoutDesc": "Con espera activa, la petición se suelta sola con su respuesta al cumplirse este tiempo. 0 usa el valor del servidor (sin límite si no se ha configurado)."
+      "waitTimeoutDesc": "Con espera activa, la petición se suelta sola con su respuesta al cumplirse este tiempo. 0 usa el valor del servidor (sin límite si no se ha configurado).",
+      "contractValidationDesc": "Desactívala para probar en esta ruta cosas que el contrato OpenAPI no permite."
     },
     "proxyTimeout": "Timeout de Petición",
     "proxyFallbacks": "Respuestas de Fallback",
@@ -244,7 +245,10 @@
     "sectionDocs": "Documentación",
     "stateDocumented": "{{count}} palabras",
     "stateUndocumented": "sin documentar",
-    "waitTimeout": "Liberar sola tras"
+    "waitTimeout": "Liberar sola tras",
+    "contractValidation": "Validación contra el contrato",
+    "contractValidationInherit": "La que diga el contrato",
+    "contractValidationOff": "Desactivada en esta ruta"
   },
   "responseTypes": {
     "json": "JSON",
@@ -481,7 +485,8 @@
     "importedCount": "importadas",
     "skippedCount": "omitidas",
     "applyTags": "Aplicar tags a las rutas importadas",
-    "tagsHelp": "Los tags seleccionados se aplicarán a todas las rutas importadas"
+    "tagsHelp": "Los tags seleccionados se aplicarán a todas las rutas importadas",
+    "keepAsContract": "Guardar también como contrato, para comprobar el tráfico contra él (modo \"Solo avisar\")"
   },
   "bulk": {
     "selectAll": "Seleccionar todo",
@@ -888,5 +893,31 @@
     "keyLabel": "Clave de acceso",
     "submit": "Entrar",
     "wrong": "Esa clave no es la de este servidor."
+  },
+  "contracts": {
+    "title": "Contratos OpenAPI",
+    "help": "El servidor comprueba el tráfico contra estos contratos. \"Solo avisar\" marca lo que no cumple en la traza, el log y la cabecera X-Mock-Contract, y responde igual; \"Exigir\" devuelve el 400 que daría la API real. Las respuestas solo se marcan. Para probar algo que el contrato no permite, desactívalo en la ruta o manda la cabecera X-Mock-Contract: off.",
+    "empty": "Todavía no hay contratos.",
+    "add": "Añadir un contrato",
+    "name": "Nombre",
+    "namePlaceholder": "API de pedidos",
+    "basePath": "Prefijo",
+    "mode": "Modo",
+    "modeReport": "Solo avisar",
+    "modeEnforce": "Exigir",
+    "modeOff": "Desactivado",
+    "source": "Documento OpenAPI (URL, fichero o pegado)",
+    "fromFile": "Desde fichero",
+    "pastePlaceholder": "Pega aquí el OpenAPI en JSON o YAML",
+    "sourceHelp": "OpenAPI 3.0, 3.1 o Swagger 2.0. Sin prefijo, se toma de servers[0].url (o basePath en Swagger 2).",
+    "create": "Añadir",
+    "needSource": "Pega el documento, elige un fichero o escribe una URL",
+    "created": "Contrato {{name}} añadido con {{count}} operaciones",
+    "saved": "Contrato actualizado",
+    "operations": "{{count}} operaciones",
+    "validateResponses": "Comprobar respuestas",
+    "delete": "Eliminar",
+    "confirmDelete": "¿Eliminar el contrato {{name}}? Se deja de comprobar el tráfico contra él.",
+    "loadError": "No se pudieron cargar los contratos"
   }
 }

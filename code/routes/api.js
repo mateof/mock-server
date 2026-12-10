@@ -9,6 +9,7 @@ const openapiService = require('../services/openapi.service');
 const criteriaService = require('../services/criteria-evaluator.service');
 const graphqlService = require('../services/graphql.service');
 const scriptRunner = require('../services/script-runner.service');
+const control = require('../services/control.service');
 const routesService = require('../services/routes.service');
 const logService = require('../services/log.service');
 const versionService = require('../services/version.service');
@@ -598,7 +599,8 @@ function payloadDesdeRuta(r) {
         faultRate: r.fault_rate, faultType: r.fault_type, faultStatus: r.fault_status,
         templating: r.templating === 1, sequenceMode: r.sequence_mode,
         mockScript: r.mock_script, sseLoop: r.sse_loop === 1,
-        waitTimeoutMs: r.wait_timeout_ms || 0
+        waitTimeoutMs: r.wait_timeout_ms || 0,
+        contractValidation: r.contract_validation || 'inherit'
     };
 }
 
@@ -1465,7 +1467,7 @@ router.post('/import-openapi/preview', upload.single('specFile'), async function
         }
 
 
-        res.json({ success: true, specInfo, routes });
+        res.json({ success: true, specInfo, routes, source: content });
     } catch (err) {
         console.error('[OPENAPI] Preview error:', err.message);
         res.status(400).json({ success: false, error: err.message });
@@ -1668,5 +1670,26 @@ router.post('/ws-clients/disconnect', function(req, res) {
     const disconnected = websocketService.disconnectClient(clientId);
     res.json({ success: true, disconnected });
 });
+
+const PANEL = { source: 'panel' };
+
+function contratoDesdePanel(fn) {
+    return async (req, res) => {
+        try {
+            res.json(await fn(req));
+        } catch (err) {
+            const status = err.code === 'not_found' ? 404 : err.code === 'invalid' || err.validation ? 400 : 500;
+            res.status(status).json({ error: err.message });
+        }
+    };
+}
+
+router.get('/contracts', contratoDesdePanel(() => control.listContracts()));
+
+router.post('/contracts', contratoDesdePanel((req) => control.createContract(req.body, PANEL)));
+
+router.patch('/contracts/:id', contratoDesdePanel((req) => control.updateContract(req.params.id, req.body, PANEL)));
+
+router.delete('/contracts/:id', contratoDesdePanel((req) => control.deleteContract(req.params.id, PANEL)));
 
 module.exports = router;

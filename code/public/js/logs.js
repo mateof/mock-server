@@ -137,7 +137,7 @@ const LogsView = {
       wait: 'fa-pause', script: 'fa-magic', 'proxy-request': 'fa-arrow-right',
       'proxy-response': 'fa-arrow-left', fallback: 'fa-life-ring',
       sequence: 'fa-list-ol', template: 'fa-code', latency: 'fa-hourglass-half',
-      fault: 'fa-bolt', response: 'fa-sign-out'
+      fault: 'fa-bolt', contract: 'fa-check-square-o', response: 'fa-sign-out'
     };
 
     document.getElementById('traceTimeline').innerHTML = traza.entries.map((e, i) => {

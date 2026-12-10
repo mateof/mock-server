@@ -225,6 +225,7 @@ async function createTables(newdb) {
     // SSE: si al acabar los eventos se vuelve a empezar en vez de cerrar
     await addColumn(newdb, 'sse_loop', 'INTEGER DEFAULT 0');
     await addColumn(newdb, 'wait_timeout_ms', 'INTEGER DEFAULT 0');
+    await addColumn(newdb, 'contract_validation', "TEXT DEFAULT 'inherit'");
 
     // Crear índices para optimizar búsquedas de rutas
     await new Promise((resolve) => {
@@ -594,6 +595,21 @@ async function createTables(newdb) {
     });
     await new Promise((resolve) => {
         newdb.run('CREATE INDEX IF NOT EXISTS idx_logs_session ON logs(session, ts_ms DESC)', () => resolve());
+    });
+
+    await new Promise((resolve) => {
+        newdb.exec(`
+            CREATE TABLE IF NOT EXISTS contracts (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                source TEXT NOT NULL,
+                mode TEXT NOT NULL DEFAULT 'report',
+                base_path TEXT,
+                validate_responses INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+        `, () => resolve());
     });
 
     // Tokens de conexión MCP.

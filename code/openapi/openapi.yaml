@@ -91,6 +91,13 @@ tags:
     description: What actually arrived and what was answered, with the full story of a single request.
   - name: Testing
     description: Assertions over recorded traffic, held requests and calling a route through the server.
+  - name: Contracts
+    description: |
+      OpenAPI documents the server checks traffic against. In `report` mode a request or response that
+      breaks the contract is flagged in the trace, the log and the X-Mock-Contract header but answered as
+      usual; in `enforce` mode a request that breaks it gets the 400 the real API would give. Responses are
+      only ever flagged. A route with `contract_validation: off`, or a request with `X-Mock-Contract: off`,
+      is not checked, for trying things the contract does not allow.
   - name: Sessions
     description: |
       Requests that carry an `X-Mock-Session` header get their own scenario counters, their own set of
@@ -1678,6 +1685,150 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ScenarioReset' }
 
+  /contracts:
+    get:
+      tags: [Contracts]
+      summary: Contracts and how strictly each one is applied
+      operationId: listContracts
+      responses:
+        '200':
+          description: Contracts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: { type: integer }
+                  modes: { type: array, items: { type: string } }
+                  contracts:
+                    type: array
+                    items: { $ref: '#/components/schemas/Contract' }
+    post:
+      tags: [Contracts]
+      summary: Add a contract
+      description: Give the document itself in `content` (JSON or YAML, OpenAPI 3.0, 3.1 or Swagger 2.0) or a `url` to download it from. External references are bundled into it.
+      operationId: createContract
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContractInput' }
+      responses:
+        '201':
+          description: Added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created: { type: boolean }
+                  contract: { $ref: '#/components/schemas/Contract' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /contracts/validate:
+    post:
+      tags: [Contracts]
+      summary: Check a request and a response against the active contracts, without sending anything
+      operationId: validateAgainstContract
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, path]
+              properties:
+                method: { type: string }
+                path: { type: string, description: 'Full path, as the server would receive it' }
+                headers: { type: object, additionalProperties: { type: string } }
+                query: { type: object, additionalProperties: true }
+                body: { description: 'Request body, any JSON value' }
+                status: { type: integer, description: Also check a response with this status }
+                response: { description: Response body to check }
+                response_content_type: { type: string, default: application/json }
+      responses:
+        '200':
+          description: What the contract says about it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  matched: { type: boolean }
+                  contract: { type: string }
+                  operation: { type: string }
+                  mode: { type: string }
+                  would_block: { type: boolean }
+                  request:
+                    type: object
+                    properties:
+                      valid: { type: boolean }
+                      violations: { type: array, items: { $ref: '#/components/schemas/ContractViolation' } }
+                  response:
+                    type: object
+                    properties:
+                      valid: { type: boolean }
+                      violations: { type: array, items: { $ref: '#/components/schemas/ContractViolation' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /contracts/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Contracts]
+      summary: One contract
+      operationId: getContract
+      parameters:
+        - name: include_document
+          in: query
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: The contract
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Contract' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Contracts]
+      summary: Change a contract's mode, prefix or document
+      operationId: updateContract
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContractInput' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated: { type: boolean }
+                  contract: { $ref: '#/components/schemas/Contract' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Contracts]
+      summary: Remove a contract
+      operationId: deleteContract
+      responses:
+        '200':
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean }
+                  id: { type: string }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /reset:
     post:
       tags: [Sessions]
@@ -2308,6 +2459,37 @@ components:
         error: Route 42 not found
         code: not_found
 
+    ContractViolation:
+      type: object
+      properties:
+        where: { type: string, example: body }
+        path: { type: string, example: /items/0/price }
+        message: { type: string }
+    ContractInput:
+      type: object
+      properties:
+        name: { type: string }
+        content: { type: string, description: 'The OpenAPI document, JSON or YAML' }
+        url: { type: string, description: 'Where to download the document from, instead of content' }
+        mode: { type: string, enum: [off, report, enforce], default: report }
+        base_path: { type: string, description: 'Prefix of the paths. Taken from servers[0].url (or basePath in Swagger 2) when not given' }
+        validate_responses: { type: boolean, default: true }
+    Contract:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        mode: { type: string, enum: [off, report, enforce] }
+        validate_responses: { type: boolean }
+        base_path: { type: string }
+        title: { type: string }
+        version: { type: string }
+        format: { type: string, example: OpenAPI 3.0.3 }
+        operations: { type: integer }
+        error: { type: string, nullable: true, description: Why the stored document could not be loaded }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        document: { type: object, description: Only with include_document }
     SessionSummary:
       type: object
       properties:
@@ -2526,6 +2708,7 @@ components:
         active: { type: boolean }
         wait_mode: { type: boolean }
         wait_timeout_ms: { type: integer, description: 'Active wait releases on its own after this many ms. 0 uses the server default' }
+        contract_validation: { type: string, enum: [inherit, off] }
         order: { type: integer, description: 'Lower wins when several routes match' }
         tags:
           type: array
@@ -2614,6 +2797,10 @@ components:
           description: >-
             With active wait, release the request on its own after this many ms, with the
             response it was going to send. 0 uses MOCK_SERVER_WAIT_TIMEOUT_MS, which is no limit unless set.
+        contract_validation:
+          type: string
+          enum: [inherit, off]
+          description: "`off` exempts the route from contract validation, to try things the contract does not allow. `inherit` follows the contract's mode."
         custom_headers:
           type: array
           items: { $ref: '#/components/schemas/HeaderRule' }
@@ -2678,6 +2865,7 @@ components:
         active: { type: boolean }
         wait_mode: { type: boolean }
         wait_timeout_ms: { type: integer, minimum: 0 }
+        contract_validation: { type: string, enum: [inherit, off] }
         operation_id: { type: string }
         summary: { type: string }
         description: { type: string }

@@ -33,6 +33,7 @@ const PASOS = {
     TEMPLATE: 'template',
     LATENCY: 'latency',
     FAULT: 'fault',
+    CONTRACT: 'contract',
     RESPONSE: 'response'
 };
 

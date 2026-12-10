@@ -130,7 +130,8 @@
       "mockScriptHelp": "Transforms the response with JavaScript before sending it. It runs last: it sees the final body, after conditions, the scenario and templating. It can read the request with ms.request.json() and change the response with ms.response.code, ms.response.headers and ms.response.setBody().",
       "sseHelp": "The body is the list of events in JSON. `delay` is how long to wait BEFORE sending that event. The connection closes when the list runs out, unless you turn on looping.",
       "docsHelp": "Instructions and notes about this route: what it simulates, how it is meant to be called, what to watch out for. Markdown is the convention. An assistant connected over MCP reads it before touching the route, and can write it too.",
-      "waitTimeoutDesc": "With active wait, the request is released with its response once this time passes. 0 uses the server default (no limit unless configured)."
+      "waitTimeoutDesc": "With active wait, the request is released with its response once this time passes. 0 uses the server default (no limit unless configured).",
+      "contractValidationDesc": "Turn it off to try on this route things the OpenAPI contract does not allow."
     },
     "proxyTimeout": "Request Timeout",
     "proxyFallbacks": "Fallback Responses",
@@ -244,7 +245,10 @@
     "sectionDocs": "Documentation",
     "stateDocumented": "{{count}} words",
     "stateUndocumented": "undocumented",
-    "waitTimeout": "Release on its own after"
+    "waitTimeout": "Release on its own after",
+    "contractValidation": "Contract validation",
+    "contractValidationInherit": "Whatever the contract says",
+    "contractValidationOff": "Off on this route"
   },
   "responseTypes": {
     "json": "JSON",
@@ -481,7 +485,8 @@
     "importedCount": "imported",
     "skippedCount": "skipped",
     "applyTags": "Apply tags to imported routes",
-    "tagsHelp": "Selected tags will be applied to all imported routes"
+    "tagsHelp": "Selected tags will be applied to all imported routes",
+    "keepAsContract": "Also keep it as a contract, to check traffic against it (\"Report only\" mode)"
   },
   "bulk": {
     "selectAll": "Select all",
@@ -888,5 +893,31 @@
     "keyLabel": "Access key",
     "submit": "Sign in",
     "wrong": "That is not this server's key."
+  },
+  "contracts": {
+    "title": "OpenAPI contracts",
+    "help": "The server checks traffic against these contracts. \"Report only\" flags what breaks them in the trace, the log and the X-Mock-Contract header, and answers as usual; \"Enforce\" answers the 400 the real API would give. Responses are only flagged. To try something the contract does not allow, turn it off on the route or send X-Mock-Contract: off.",
+    "empty": "No contracts yet.",
+    "add": "Add a contract",
+    "name": "Name",
+    "namePlaceholder": "Orders API",
+    "basePath": "Prefix",
+    "mode": "Mode",
+    "modeReport": "Report only",
+    "modeEnforce": "Enforce",
+    "modeOff": "Off",
+    "source": "OpenAPI document (URL, file or pasted)",
+    "fromFile": "From file",
+    "pastePlaceholder": "Paste the OpenAPI here, JSON or YAML",
+    "sourceHelp": "OpenAPI 3.0, 3.1 or Swagger 2.0. Without a prefix, it is taken from servers[0].url (or basePath in Swagger 2).",
+    "create": "Add",
+    "needSource": "Paste the document, pick a file or type a URL",
+    "created": "Contract {{name}} added with {{count}} operations",
+    "saved": "Contract updated",
+    "operations": "{{count}} operations",
+    "validateResponses": "Check responses",
+    "delete": "Delete",
+    "confirmDelete": "Delete the contract {{name}}? Traffic will no longer be checked against it.",
+    "loadError": "Could not load the contracts"
   }
 }

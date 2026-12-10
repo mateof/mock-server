@@ -29,6 +29,7 @@ const logService = require('./log.service');
 const recordingService = require('./recording.service');
 const scenarioService = require('./scenario.service');
 const sessionService = require('./session.service');
+const contractService = require('./contract.service');
 const environmentService = require('./environment.service');
 const websocketService = require('./websocket.service');
 const versionService = require('./version.service');
@@ -103,6 +104,7 @@ function toPayload(args, base = {}) {
     if (args.active !== undefined) payload.activo = args.active;
     if (args.wait_mode !== undefined) payload.esperaActiva = args.wait_mode;
     if (args.wait_timeout_ms !== undefined) payload.waitTimeoutMs = args.wait_timeout_ms;
+    if (args.contract_validation !== undefined) payload.contractValidation = args.contract_validation;
     if (args.custom_headers !== undefined) payload.customHeaders = args.custom_headers;
     if (args.tags !== undefined) payload.tags = args.tags;
     if (args.operation_id !== undefined) payload.operationId = args.operation_id;
@@ -169,6 +171,7 @@ function toRouteView(row, { detailed = false, includeDocs = false } = {}) {
         active: row.activo !== 0,
         wait_mode: row.esperaActiva === 1,
         wait_timeout_ms: row.wait_timeout_ms || 0,
+        contract_validation: row.contract_validation === 'off' ? 'off' : 'inherit',
         order: row.orden,
         tags: parse(row.tags) || []
     };
@@ -309,7 +312,8 @@ function baseFromRoute(ruta) {
         sequenceMode: ruta.sequence_mode,
         mockScript: ruta.mock_script,
         sseLoop: ruta.sse_loop === 1,
-        waitTimeoutMs: ruta.wait_timeout_ms || 0
+        waitTimeoutMs: ruta.wait_timeout_ms || 0,
+        contractValidation: ruta.contract_validation || 'inherit'
     };
 }
 
@@ -836,6 +840,81 @@ async function resetRouteSequence({ id, session } = {}, { source } = {}) {
 function listScenarios({ session } = {}) {
     const estado = scenarioService.estado(sessionService.normalize(session));
     return { session: sessionService.normalize(session), count: estado.length, scenarios: estado };
+}
+
+async function contenidoDeContrato({ content, url }) {
+    if (content !== undefined && content !== null && content !== '') {
+        return typeof content === 'string' ? content : JSON.stringify(content);
+    }
+    if (!url) throw invalid('content or url is required');
+    let respuesta;
+    try {
+        respuesta = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    } catch (e) {
+        throw invalid(`Could not download the contract from ${url}: ${e.message}`);
+    }
+    if (!respuesta.ok) throw invalid(`Could not download the contract from ${url}: HTTP ${respuesta.status}`);
+    return respuesta.text();
+}
+
+function conErrorDeContrato(fn) {
+    return fn().catch((e) => {
+        if (e instanceof contractService.ContractError) throw invalid(e.message);
+        if (e && e.code === 'not_found') throw notFound(e.message);
+        throw e;
+    });
+}
+
+async function listContracts() {
+    const contracts = await contractService.list();
+    return { count: contracts.length, modes: contractService.MODES, contracts };
+}
+
+async function getContract({ id, include_document }) {
+    return conErrorDeContrato(async () => {
+        const contract = (await contractService.list()).find((c) => c.id === String(id));
+        if (!contract) throw notFound(`Contract ${id} not found`);
+        if (!include_document) return contract;
+        return { ...contract, document: (await contractService.getSource(id)).document };
+    });
+}
+
+async function createContract(args = {}, { source } = {}) {
+    return conErrorDeContrato(async () => {
+        const content = await contenidoDeContrato(args);
+        const contract = await contractService.create({
+            name: args.name,
+            content,
+            mode: args.mode || 'report',
+            base_path: args.base_path || '',
+            validate_responses: args.validate_responses !== false
+        });
+        anotar(source, `contract ${contract.name} added in mode ${contract.mode}`);
+        return { created: true, contract };
+    });
+}
+
+async function updateContract(id, args = {}, { source } = {}) {
+    return conErrorDeContrato(async () => {
+        const changes = { ...args };
+        if (args.content !== undefined || args.url !== undefined) changes.content = await contenidoDeContrato(args);
+        delete changes.url;
+        const contract = await contractService.update(id, changes);
+        anotar(source, `contract ${contract.name} updated (mode ${contract.mode})`);
+        return { updated: true, contract };
+    });
+}
+
+async function deleteContract(id, { source } = {}) {
+    return conErrorDeContrato(async () => {
+        const result = await contractService.remove(id);
+        anotar(source, `contract ${id} deleted`);
+        return result;
+    });
+}
+
+async function validateAgainstContract(args = {}) {
+    return conErrorDeContrato(async () => contractService.dryRun(args));
 }
 
 function exigirSesion(id) {
@@ -1542,6 +1621,12 @@ module.exports = {
     setRouteSequence,
     resetRouteSequence,
     listScenarios,
+    listContracts,
+    getContract,
+    createContract,
+    updateContract,
+    deleteContract,
+    validateAgainstContract,
     listSessions,
     getSession,
     resetSession,
