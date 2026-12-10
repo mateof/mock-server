@@ -218,6 +218,7 @@ async function createTables(newdb) {
     await addColumn(newdb, 'mock_script', 'TEXT');
     // SSE: si al acabar los eventos se vuelve a empezar en vez de cerrar
     await addColumn(newdb, 'sse_loop', 'INTEGER DEFAULT 0');
+    await addColumn(newdb, 'wait_timeout_ms', 'INTEGER DEFAULT 0');
 
     // Crear índices para optimizar búsquedas de rutas
     await new Promise((resolve) => {

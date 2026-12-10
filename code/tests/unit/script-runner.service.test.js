@@ -43,18 +43,9 @@ describe('script-runner.service', () => {
             expect(result.error).toMatch(/sintaxis/i);
         });
 
-        it('rechaza los patrones peligrosos e indica cuál', () => {
-            const casos = [
-                ["require('fs')", 'require'],
-                ['process.exit(1)', 'process'],
-                ["({}).constructor.constructor('return 1')()", 'constructor'],
-                ['obj.__proto__ = {}', '__proto__'],
-                ['eval("1+1")', 'eval']
-            ];
-            for (const [script, esperado] of casos) {
-                const result = validateScript(script);
-                expect(result.valid).toBe(false);
-                expect(result.error.toLowerCase()).toContain(esperado.toLowerCase());
+        it('acepta JavaScript legítimo que la antigua lista negra rechazaba', () => {
+            for (const script of ['const copia = Array.prototype.slice.call([1, 2]);', 'const esObjeto = ({}).constructor === Object;', 'eval("1+1")']) {
+                expect(validateScript(script).valid).toBe(true);
             }
         });
 
@@ -237,11 +228,34 @@ describe('script-runner.service', () => {
             expect(outcome.error).toMatch(/timed out|timeout/i);
         });
 
-        it('rechaza el script prohibido antes de ejecutarlo', () => {
+        it('un require falla dentro del sandbox, sin tocar el disco del servidor', () => {
             const outcome = runRequestScript("require('fs').writeFileSync('/tmp/x','x');", requestCtx());
 
             expect(outcome.success).toBe(false);
             expect(outcome.error).toMatch(/require/);
+        });
+
+        it('escapar por constructor.constructor no llega al proceso del servidor', () => {
+            const outcome = runRequestScript(
+                "ms.variables.set('fuera', this.constructor.constructor('return typeof process + typeof require')());",
+                requestCtx()
+            );
+
+            expect(outcome.success).toBe(true);
+            expect(outcome.result.vars.fuera).toBe('undefinedundefined');
+        });
+
+        it('un script que agota la memoria se corta sin tumbar el servidor', () => {
+            const outcome = runRequestScript("const a = []; while (true) a.push('x'.repeat(100000));", requestCtx());
+
+            expect(outcome.success).toBe(false);
+            expect(outcome.error).toMatch(/memory|timed out/);
+        });
+
+        it('ms.respond cuenta aunque el script lo envuelva en try/catch', () => {
+            const outcome = runRequestScript("try { ms.respond(418, { tea: true }); } catch (e) {}", requestCtx());
+
+            expect(outcome.shortCircuit).toEqual({ code: 418, body: { tea: true }, headers: {} });
         });
 
         it('no expone require ni process dentro del sandbox', () => {

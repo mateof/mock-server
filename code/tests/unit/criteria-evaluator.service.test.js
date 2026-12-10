@@ -95,81 +95,35 @@ describe('CriteriaEvaluatorService', () => {
             });
         });
 
-        describe('security - dangerous patterns', () => {
-            test('should reject require()', () => {
-                const result = criteriaService.validateCriteria("require('fs')");
-                expect(result.valid).toBe(false);
-                expect(result.error).toContain('no permitidos');
+        describe('aislamiento: lo que antes se rechazaba por texto ahora se ejecuta sin llegar a Node', () => {
+            const ctx = { headers: {}, body: {}, query: {}, path: '/', params: {}, method: 'GET' };
+
+            test('no hay require, process, setTimeout ni fs dentro del sandbox', () => {
+                const result = criteriaService.evaluateCriteria(
+                    "typeof require === 'undefined' && typeof process === 'undefined' && typeof setTimeout === 'undefined'",
+                    ctx
+                );
+                expect(result).toEqual({ success: true, result: true });
             });
 
-            test('should reject eval()', () => {
-                const result = criteriaService.validateCriteria("eval('code')");
-                expect(result.valid).toBe(false);
+            test('escapar por constructor.constructor da otro motor JavaScript, no el proceso del servidor', () => {
+                const result = criteriaService.evaluateCriteria(
+                    "this.constructor.constructor('return typeof process + typeof require')() === 'undefinedundefined'",
+                    ctx
+                );
+                expect(result).toEqual({ success: true, result: true });
             });
 
-            test('should reject Function constructor', () => {
-                const result = criteriaService.validateCriteria("new Function('return 1')");
-                expect(result.valid).toBe(false);
+            test('acepta JavaScript legítimo que la lista negra bloqueaba, como prototype o eval', () => {
+                expect(criteriaService.validateCriteria('Array.prototype.includes.call([1, 2], 2)').valid).toBe(true);
+                expect(criteriaService.evaluateCriteria("eval('1 + 1') === 2", ctx).result).toBe(true);
             });
 
-            test('should reject setTimeout', () => {
-                const result = criteriaService.validateCriteria("setTimeout(() => {}, 1000)");
-                expect(result.valid).toBe(false);
-            });
-
-            test('should reject setInterval', () => {
-                const result = criteriaService.validateCriteria("setInterval(() => {}, 1000)");
-                expect(result.valid).toBe(false);
-            });
-
-            test('should reject process access', () => {
-                const result = criteriaService.validateCriteria("process.env.SECRET");
-                expect(result.valid).toBe(false);
-            });
-
-            test('should reject global access', () => {
-                const result = criteriaService.validateCriteria("global.something");
-                expect(result.valid).toBe(false);
-            });
-
-            test('should reject globalThis access', () => {
-                const result = criteriaService.validateCriteria("globalThis.something");
-                expect(result.valid).toBe(false);
-            });
-
-            test('should reject __proto__ access', () => {
-                const result = criteriaService.validateCriteria("body.__proto__");
-                expect(result.valid).toBe(false);
-            });
-
-            test('should reject constructor access', () => {
-                const result = criteriaService.validateCriteria("body.constructor");
-                expect(result.valid).toBe(false);
-            });
-
-            test('should reject prototype access', () => {
-                const result = criteriaService.validateCriteria("Object.prototype.hasOwnProperty");
-                expect(result.valid).toBe(false);
-            });
-
-            test('should reject import statement', () => {
-                const result = criteriaService.validateCriteria("import fs from 'fs'");
-                expect(result.valid).toBe(false);
-            });
-
-            test('should reject dynamic import', () => {
-                const result = criteriaService.validateCriteria("import('fs')");
-                expect(result.valid).toBe(false);
-            });
-
-            test('should reject fs reference', () => {
-                const result = criteriaService.validateCriteria("fs.readFileSync('/etc/passwd')");
-                expect(result.valid).toBe(false);
-            });
-
-            test('should reject child_process reference', () => {
-                const result = criteriaService.validateCriteria("child_process.exec('ls')");
-                expect(result.valid).toBe(false);
+            test('un bucle infinito se corta sin bloquear el servidor', () => {
+                const result = criteriaService.evaluateCriteria('(() => { while (true) {} })()', ctx);
+                expect(result.success).toBe(false);
+                expect(result.result).toBe(false);
+                expect(result.error).toMatch(/timed out/);
             });
         });
     });

@@ -1,4 +1,5 @@
-const vm = require('vm');
+const sandbox = require('./sandbox.service');
+const { criteriaPrelude } = require('./script-prelude');
 
 // Funciones helper permitidas (whitelist)
 const ALLOWED_HELPERS = {
@@ -75,30 +76,11 @@ const ALLOWED_HELPERS = {
     last: (arr) => Array.isArray(arr) && arr.length > 0 ? arr[arr.length - 1] : null,
 };
 
-// Patrones peligrosos que no se permiten
-const DANGEROUS_PATTERNS = [
-    /require\s*\(/i,
-    /import\s+/i,
-    /import\s*\(/i,
-    /eval\s*\(/i,
-    /Function\s*\(/i,
-    /setTimeout\s*\(/i,
-    /setInterval\s*\(/i,
-    /setImmediate\s*\(/i,
-    /process\./i,
-    /global\./i,
-    /globalThis\./i,
-    /this\./,
-    /constructor/i,
-    /__proto__/i,
-    /prototype/i,
-    /Reflect\./i,
-    /Proxy/i,
-    /\bfs\b/i,
-    /\bchild_process\b/i,
-    /\bexec\b/i,
-    /\bspawn\b/i,
-];
+const CRITERIA_TIMEOUT_MS = 100;
+const CRITERIA_PRELUDE = sandbox.preludeSource(
+    criteriaPrelude,
+    ...Object.entries(ALLOWED_HELPERS).map(([name, fn]) => `globalThis[${JSON.stringify(name)}] = ${fn.toString()};`)
+);
 
 // Máxima longitud permitida para una expresión
 const MAX_EXPRESSION_LENGTH = 2000;
@@ -119,13 +101,6 @@ function validateCriteria(expression) {
 
     if (trimmed.length > MAX_EXPRESSION_LENGTH) {
         return { valid: false, error: `La expresión excede el límite de ${MAX_EXPRESSION_LENGTH} caracteres` };
-    }
-
-    // Verificar patrones peligrosos
-    for (const pattern of DANGEROUS_PATTERNS) {
-        if (pattern.test(trimmed)) {
-            return { valid: false, error: 'La expresión contiene patrones no permitidos' };
-        }
     }
 
     // Verificar sintaxis básica
@@ -149,38 +124,25 @@ function evaluateCriteria(expression, context) {
         return { success: false, result: false, error: validation.error };
     }
 
-    try {
-        // Crear sandbox con helpers y contexto
-        const sandbox = {
-            ...ALLOWED_HELPERS,
-            // Contexto de la request (read-only)
-            headers: Object.freeze(context.headers || {}),
-            body: context.body || {},
+    const run = sandbox.evaluate({
+        setup: CRITERIA_PRELUDE,
+        code: expression,
+        input: {
+            headers: context.headers || {},
+            body: context.body === undefined ? {} : context.body,
             path: context.path || '',
-            query: Object.freeze(context.query || {}),
-            params: Object.freeze(context.params || {}),
-            method: (context.method || '').toLowerCase(),
-            // Cuántas veces se ha llamado ya a esta ruta, empezando por 1.
-            // Es lo único del contexto que no sale de la petición: permite
-            // criterios sobre el flujo, no solo sobre lo que llega
-            callCount: Number(context.callCount) || 0,
-        };
-
-        // Crear contexto VM aislado
-        const vmContext = vm.createContext(sandbox);
-
-        // Ejecutar con timeout estricto (100ms)
-        const result = vm.runInContext(expression, vmContext, {
-            timeout: 100,
-            displayErrors: false
-        });
-
-        return { success: true, result: Boolean(result) };
-    } catch (error) {
-        const errorMsg = error.message || 'Error desconocido';
-        console.error(`[CRITERIA] Error evaluando expresión: ${errorMsg}`);
-        return { success: false, result: false, error: errorMsg };
+            query: context.query || {},
+            params: context.params || {},
+            method: context.method || '',
+            callCount: context.callCount
+        },
+        timeoutMs: CRITERIA_TIMEOUT_MS
+    });
+    if (!run.ok) {
+        console.error(`[CRITERIA] Error evaluando expresión: ${run.error}`);
+        return { success: false, result: false, error: run.error };
     }
+    return { success: true, result: Boolean(run.value) };
 }
 
 /**

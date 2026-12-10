@@ -101,6 +101,7 @@ function toPayload(args, base = {}) {
     if (args.is_regex !== undefined) payload.isRegex = args.is_regex;
     if (args.active !== undefined) payload.activo = args.active;
     if (args.wait_mode !== undefined) payload.esperaActiva = args.wait_mode;
+    if (args.wait_timeout_ms !== undefined) payload.waitTimeoutMs = args.wait_timeout_ms;
     if (args.custom_headers !== undefined) payload.customHeaders = args.custom_headers;
     if (args.tags !== undefined) payload.tags = args.tags;
     if (args.operation_id !== undefined) payload.operationId = args.operation_id;
@@ -166,6 +167,7 @@ function toRouteView(row, { detailed = false, includeDocs = false } = {}) {
         is_regex: row.isRegex === 1,
         active: row.activo !== 0,
         wait_mode: row.esperaActiva === 1,
+        wait_timeout_ms: row.wait_timeout_ms || 0,
         order: row.orden,
         tags: parse(row.tags) || []
     };
@@ -305,7 +307,8 @@ function baseFromRoute(ruta) {
         templating: ruta.templating === 1,
         sequenceMode: ruta.sequence_mode,
         mockScript: ruta.mock_script,
-        sseLoop: ruta.sse_loop === 1
+        sseLoop: ruta.sse_loop === 1,
+        waitTimeoutMs: ruta.wait_timeout_ms || 0
     };
 }
 

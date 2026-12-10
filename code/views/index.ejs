@@ -6517,6 +6517,7 @@
     document.getElementById("destinoProxy").value = '';
     document.getElementById("tiporespuesta").value = 'json';
     document.getElementById("esperaActiva").checked = false;
+    document.getElementById("waitTimeoutMs").value = '0';
     document.getElementById("rutaActiva").checked = true;
     document.getElementById("isRegex").checked = false;
     document.getElementById("regexTestUrl").value = '';
@@ -6586,6 +6587,7 @@
     updateTemplatingFields();
     document.getElementById("tiporespuesta").value = obj.tiporespuesta;
     document.getElementById("esperaActiva").checked = obj.esperaActiva ?? false;
+    document.getElementById("waitTimeoutMs").value = obj.wait_timeout_ms || 0;
     document.getElementById("rutaActiva").checked = obj.activo !== 0;
     document.getElementById("isRegex").checked = obj.isRegex === 1;
     updateCodeDescription();
@@ -6649,6 +6651,7 @@
     formData.append('respuesta', respuesta);
     formData.append('tiporespuesta', tiporespuesta);
     formData.append('esperaActiva', esperaActiva);
+    formData.append('waitTimeoutMs', document.getElementById("waitTimeoutMs").value || 0);
     formData.append('activo', activo);
     formData.append('isRegex', isRegex);
     if (customHeaders) {
@@ -6783,6 +6786,7 @@
     formData.append('respuesta', respuesta);
     formData.append('tiporespuesta', tiporespuesta);
     formData.append('esperaActiva', esperaActiva);
+    formData.append('waitTimeoutMs', document.getElementById("waitTimeoutMs").value || 0);
     formData.append('activo', activo);
     formData.append('isRegex', isRegex);
     if (customHeaders) {

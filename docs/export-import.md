@@ -10,6 +10,21 @@ The Export/Import feature allows you to:
 - **Import from Git Repository** by cloning and importing files directly from a git repository
 - **Auto-import on Startup** by placing files in the import directory or configuring environment variables
 
+### What travels in an export
+
+Every column of a route travels, read from the database itself rather than from a fixed list, so a setting added to routes in a later version is exported and imported without anyone remembering to add it here. That includes latency and faults, templating, the mock script, SSE looping, the active wait limit and recording settings, along with the conditional responses, the steps of a stateful scenario, proxy fallbacks (with their conditions), GraphQL operations and WebSocket messages.
+
+With **Include files**, the file of every `file` route goes inside the ZIP under `uploads/` and is restored on import, so the imported route serves it straight away.
+
+On import:
+
+- **skip** leaves an existing route exactly as it was, file included.
+- **overwrite** replaces the route and everything that hangs from it, instead of adding a second copy of its conditions or steps.
+- **duplicate** imports it under a new path, as before.
+- Proxy routes work as soon as the import finishes, without restarting the server.
+
+Exports made by earlier versions (format `1.0.0`, JSON or XML) still import.
+
 ## Export
 
 ### How to Export

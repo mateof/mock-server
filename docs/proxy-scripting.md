@@ -155,10 +155,12 @@ ms.request.body.set('<order><id>7</id></order>');
 
 - **1 second** per script. Going over it makes the request return `500`.
 - **20000 characters** per script.
-- No `require`, `process`, `fs`, `eval`, `Function`, `constructor`, `prototype`, `__proto__` or `Buffer`. Scripts are rejected **when saved**, not when the first request arrives, and the error names the construct that was blocked.
+- **32 MB** of memory per script. A script that goes over it is stopped and the request returns `500`.
+- Syntax errors are rejected **when saved**, not when the first request arrives.
 - A script error returns `500` with the message instead of silently forwarding the untransformed request. Failing loudly beats debugging a proxy that quietly ignores your code.
+- `ms.respond(...)` counts even inside a `try/catch`: the response is recorded before the script is cut.
 
-The sandbox uses Node's `vm`, which is isolation for convenience, not a security boundary. It is the same posture as conditional-response criteria: whoever can reach the panel can already configure everything else. Do not expose this application to untrusted networks.
+Scripts and conditional-response criteria run in their own JavaScript engine ([QuickJS](https://bellard.org/quickjs/) compiled to WebAssembly), not in the server's Node.js. There is no `require`, `process`, `fs`, network or timers in there, and getting around the API (for example through `constructor.constructor`) only reaches that engine, never the server. That is why ordinary JavaScript such as `Array.prototype`, `obj.constructor` or `eval` is allowed: there is nothing behind it to escape to.
 
 ## Interaction with other features
 

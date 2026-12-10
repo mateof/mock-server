@@ -42,6 +42,8 @@ A powerful HTTP mocking and proxying application built with Express.js and Node.
 ### Advanced Features
 
 - **Active Wait Mode** - Block requests until manually triggered from UI
+  - Optional limit per route (or `MOCK_SERVER_WAIT_TIMEOUT_MS`): the request is released on its own with its response, so a test run never hangs
+  - A request whose client gives up leaves the pending list instead of staying there forever
   - Allows testing timeout scenarios
   - Supports custom response overrides before release
 
@@ -348,6 +350,7 @@ podman compose up -d --build
 |----------|---------|-------------|
 | `PORT` | 3880 | Server port |
 | `TZ` | Europe/Madrid | Timezone |
+| `MOCK_SERVER_WAIT_TIMEOUT_MS` | 0 (no limit) | How long active wait holds a request before releasing it on its own, for routes that do not set their own limit |
 | `MOCK_SERVER_LOG_ENABLED` | true | Set to `false` to stop recording traffic |
 | `MOCK_SERVER_LOG_MAX_ROWS` | 50000 | Oldest entries are pruned past this |
 | `MOCK_SERVER_TRACE_STEPS` | true | Set to `false` to record only the summary line per request |

@@ -2176,6 +2176,7 @@ components:
         is_regex: { type: boolean }
         active: { type: boolean }
         wait_mode: { type: boolean }
+        wait_timeout_ms: { type: integer, description: 'Active wait releases on its own after this many ms. 0 uses the server default' }
         order: { type: integer, description: 'Lower wins when several routes match' }
         tags:
           type: array
@@ -2258,6 +2259,12 @@ components:
         is_regex: { type: boolean }
         active: { type: boolean }
         wait_mode: { type: boolean, description: 'Hold the request until it is released' }
+        wait_timeout_ms:
+          type: integer
+          minimum: 0
+          description: >-
+            With active wait, release the request on its own after this many ms, with the
+            response it was going to send. 0 uses MOCK_SERVER_WAIT_TIMEOUT_MS, which is no limit unless set.
         custom_headers:
           type: array
           items: { $ref: '#/components/schemas/HeaderRule' }
@@ -2321,6 +2328,7 @@ components:
         is_regex: { type: boolean }
         active: { type: boolean }
         wait_mode: { type: boolean }
+        wait_timeout_ms: { type: integer, minimum: 0 }
         operation_id: { type: string }
         summary: { type: string }
         description: { type: string }

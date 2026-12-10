@@ -256,7 +256,8 @@ function buildColumns(payload) {
         sequence_mode: payload.sequenceMode === 'loop' ? 'loop' : 'stick',
         // En una ruta proxy el sitio del script son pre y post, no este
         mock_script: isProxy ? null : (payload.mockScript || null),
-        sse_loop: toBool(payload.sseLoop) ? 1 : 0
+        sse_loop: toBool(payload.sseLoop) ? 1 : 0,
+        wait_timeout_ms: Math.max(0, parseInt(payload.waitTimeoutMs) || 0)
     };
 }
 
@@ -332,8 +333,8 @@ async function createRoute(payload, options = {}) {
             activo, orden, fileName, filePath, fileMimeType, tags, operationId, summary, description,
             requestBodyExample, proxy_timeout, proxy_request_headers, proxy_request_params, proxy_pre_script, proxy_post_script,
             recording, recording_mode, latency_mode, latency_ms, latency_max_ms, fault_rate, fault_type, fault_status,
-            templating, sequence_mode, mock_script, sse_loop)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            templating, sequence_mode, mock_script, sse_loop, wait_timeout_ms)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [columns.tipo, columns.ruta, columns.codigo, columns.respuesta, columns.tiporespuesta,
          columns.esperaActiva, columns.isRegex, columns.customHeaders, columns.activo, orden,
          file.fileName || null, file.filePath || null, file.fileMimeType || null,
@@ -342,7 +343,7 @@ async function createRoute(payload, options = {}) {
          columns.proxy_pre_script, columns.proxy_post_script, columns.recording, columns.recording_mode,
          columns.latency_mode, columns.latency_ms, columns.latency_max_ms,
          columns.fault_rate, columns.fault_type, columns.fault_status, columns.templating,
-         columns.sequence_mode, columns.mock_script, columns.sse_loop]
+         columns.sequence_mode, columns.mock_script, columns.sse_loop, columns.wait_timeout_ms]
     );
 
     if (Array.isArray(payload.conditions)) {
@@ -392,7 +393,8 @@ async function updateRoute(id, payload, options = {}) {
             tags = ?, operationId = ?, summary = ?, description = ?, requestBodyExample = ?, proxy_timeout = ?,
             proxy_request_headers = ?, proxy_request_params = ?, proxy_pre_script = ?, proxy_post_script = ?,
             recording = ?, recording_mode = ?, latency_mode = ?, latency_ms = ?, latency_max_ms = ?,
-            fault_rate = ?, fault_type = ?, fault_status = ?, templating = ?, sequence_mode = ?, mock_script = ?, sse_loop = ?
+            fault_rate = ?, fault_type = ?, fault_status = ?, templating = ?, sequence_mode = ?, mock_script = ?, sse_loop = ?,
+            wait_timeout_ms = ?
          WHERE id = ?`,
         [columns.tipo, columns.ruta, columns.codigo, columns.respuesta, columns.tiporespuesta,
          columns.esperaActiva, columns.isRegex, columns.customHeaders, columns.activo, orden,
@@ -402,7 +404,7 @@ async function updateRoute(id, payload, options = {}) {
          columns.proxy_pre_script, columns.proxy_post_script, columns.recording, columns.recording_mode,
          columns.latency_mode, columns.latency_ms, columns.latency_max_ms,
          columns.fault_rate, columns.fault_type, columns.fault_status, columns.templating,
-         columns.sequence_mode, columns.mock_script, columns.sse_loop, routeId]
+         columns.sequence_mode, columns.mock_script, columns.sse_loop, columns.wait_timeout_ms, routeId]
     );
 
     if (Array.isArray(payload.conditions)) {
@@ -734,8 +736,8 @@ async function duplicateRoute(id, newPath) {
             requestBodyExample, proxy_timeout, proxy_request_headers, proxy_request_params, proxy_pre_script,
             proxy_post_script, graphql_schema, graphql_proxy_url, recording, recording_mode,
             latency_mode, latency_ms, latency_max_ms, fault_rate, fault_type, fault_status, templating,
-            sequence_mode, mock_script, sse_loop)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            sequence_mode, mock_script, sse_loop, wait_timeout_ms)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [original.tipo, newPath, original.codigo, original.respuesta, original.tiporespuesta,
          original.esperaActiva, original.isRegex, original.customHeaders, original.activo, orden,
          fileName, filePath, fileMimeType, original.tags, original.operationId, original.summary,
@@ -747,7 +749,7 @@ async function duplicateRoute(id, newPath) {
          0, original.recording_mode,
          original.latency_mode, original.latency_ms, original.latency_max_ms,
          original.fault_rate, original.fault_type, original.fault_status, original.templating,
-         original.sequence_mode, original.mock_script, original.sse_loop]
+         original.sequence_mode, original.mock_script, original.sse_loop, original.wait_timeout_ms || 0]
     );
 
     const nuevoId = result.lastID;

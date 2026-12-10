@@ -25,6 +25,7 @@ const websocketService = require('./services/websocket.service');
 const mcpService = require('./services/mcp.service');
 const traceService = require('./services/trace.service');
 const accessService = require('./services/access.service');
+const sandboxService = require('./services/sandbox.service');
 
 // ===== MIDDLEWARES =====
 const routesMiddleware = require('./middlewares/routes.middleware');
@@ -240,6 +241,7 @@ server.on('listening', () => {
 // ============================================
 
 (async () => {
+  await sandboxService.ready();
   console.log('[APP] Inicializando base de datos...');
   await sqliteService.initSql();
   console.log('[APP] Base de datos inicializada');

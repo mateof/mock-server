@@ -64,6 +64,7 @@ const routeFields = {
     is_regex: z.boolean().optional().describe('Treat the path as a regular expression'),
     active: z.boolean().optional(),
     wait_mode: z.boolean().optional().describe('Active wait: holds the request until it is released from the panel'),
+    wait_timeout_ms: z.number().int().min(0).optional().describe('With active wait, release the request on its own after this many ms with the response it was going to send. 0 uses the server default (MOCK_SERVER_WAIT_TIMEOUT_MS), which is no limit unless set'),
     custom_headers: z.array(headerRuleSchema).optional().describe('RESPONSE headers'),
     // El id lo pone el registro, no quien llama: pedirlo obligaba al asistente a
     // inventarse uno que no casaba con nada, y el filtro del panel casa por id

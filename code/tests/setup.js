@@ -15,6 +15,8 @@ process.env.NODE_ENV = 'test';
 // Global timeout for async operations
 jest.setTimeout(10000);
 
+beforeAll(() => require('../services/sandbox.service').ready());
+
 // Clean up after all tests
 afterAll(async () => {
     // Add any global cleanup here

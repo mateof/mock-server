@@ -597,7 +597,8 @@ function payloadDesdeRuta(r) {
         latencyMode: r.latency_mode, latencyMs: r.latency_ms, latencyMaxMs: r.latency_max_ms,
         faultRate: r.fault_rate, faultType: r.fault_type, faultStatus: r.fault_status,
         templating: r.templating === 1, sequenceMode: r.sequence_mode,
-        mockScript: r.mock_script, sseLoop: r.sse_loop === 1
+        mockScript: r.mock_script, sseLoop: r.sse_loop === 1,
+        waitTimeoutMs: r.wait_timeout_ms || 0
     };
 }
 

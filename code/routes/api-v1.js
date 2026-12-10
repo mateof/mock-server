@@ -84,7 +84,7 @@ const numeros = (v) => {
 // Una ruta de tipo file viaja como multipart, y en un formulario todo es texto:
 // los booleanos llegan como "true" y las listas como JSON dentro de un campo
 const CAMPOS_BOOLEANOS = ['is_regex', 'active', 'wait_mode', 'templating', 'sse_loop', 'recording'];
-const CAMPOS_NUMERICOS = ['proxy_timeout', 'latency_ms', 'latency_max_ms', 'fault_rate'];
+const CAMPOS_NUMERICOS = ['proxy_timeout', 'latency_ms', 'latency_max_ms', 'fault_rate', 'wait_timeout_ms'];
 const CAMPOS_JSON = ['tags', 'custom_headers', 'conditions', 'proxy_request_headers', 'proxy_request_params'];
 
 function desdeFormulario(body = {}) {

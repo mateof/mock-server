@@ -309,8 +309,29 @@ async function checkRoute(req, res, next) {
                 originalType: rute.tiporespuesta,   // Tipo original
                 originalHeaders: rute.customHeaders // Headers originales
             };
+            const desconexion = new AbortController();
+            const alCerrar = () => { if (!res.writableEnded) desconexion.abort(); };
+            res.once('close', alCerrar);
+            const limiteMs = rute.wait_timeout_ms > 0 ? rute.wait_timeout_ms : semaphore.defaultTimeoutMs();
+            const esperando = semaphore.addToListAndWait(itemLW, { timeoutMs: limiteMs, signal: desconexion.signal });
             sendData('addItem', itemLW);
-            await semaphore.addToListAndWait(itemLW);
+            const motivo = await esperando;
+            res.off('close', alCerrar);
+            if (motivo === semaphore.DISCONNECTED) {
+                sendData('deleteItem', itemLW.id);
+                trace.step(trace.PASOS.WAIT, {
+                    message: 'Espera activa: el cliente se fue antes de que se liberara',
+                    level: 'warning'
+                });
+                return;
+            }
+            if (motivo === semaphore.TIMEOUT) {
+                trace.step(trace.PASOS.WAIT, {
+                    message: `Espera activa: liberada sola al cumplirse ${limiteMs} ms`,
+                    level: 'warning',
+                    details: { timeout_ms: limiteMs }
+                });
+            }
             console.log(`[ROUTE] Señal recibida, continuando...`);
             // Guardar respuesta personalizada si existe
             if (itemLW.customResponse !== undefined && itemLW.customResponse !== null) {

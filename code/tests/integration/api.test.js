@@ -583,11 +583,11 @@ describe('API Routes', () => {
             expect(response.body.valid).toBe(true);
         });
 
-        test('should reject dangerous patterns', async () => {
+        test('should reject a criterion that does not parse', async () => {
             const response = await request(app)
                 .post('/api/validateCriteria')
                 .send({
-                    criteria: "require('fs')"
+                    criteria: "headers['x-api-key' ==="
                 })
                 .expect(200);
 
@@ -692,7 +692,7 @@ describe('API Routes', () => {
             const conditions = [
                 {
                     nombre: 'Invalid',
-                    criteria: "require('fs')",
+                    criteria: "body.userId >",
                     codigo: '200',
                     tiporespuesta: 'json',
                     respuesta: '{}'

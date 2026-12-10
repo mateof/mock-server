@@ -129,7 +129,8 @@
       "sequenceHelp": "Makes the route answer differently depending on how many times it has been called: first pending, then processing, then done. This is what simulates a polling flow, which conditions cannot: they only look at the request, and in a poll every request is identical. The step wins over conditions. The counter lives in memory and resets when the server restarts.",
       "mockScriptHelp": "Transforms the response with JavaScript before sending it. It runs last: it sees the final body, after conditions, the scenario and templating. It can read the request with ms.request.json() and change the response with ms.response.code, ms.response.headers and ms.response.setBody().",
       "sseHelp": "The body is the list of events in JSON. `delay` is how long to wait BEFORE sending that event. The connection closes when the list runs out, unless you turn on looping.",
-      "docsHelp": "Instructions and notes about this route: what it simulates, how it is meant to be called, what to watch out for. Markdown is the convention. An assistant connected over MCP reads it before touching the route, and can write it too."
+      "docsHelp": "Instructions and notes about this route: what it simulates, how it is meant to be called, what to watch out for. Markdown is the convention. An assistant connected over MCP reads it before touching the route, and can write it too.",
+      "waitTimeoutDesc": "With active wait, the request is released with its response once this time passes. 0 uses the server default (no limit unless configured)."
     },
     "proxyTimeout": "Request Timeout",
     "proxyFallbacks": "Fallback Responses",
@@ -242,7 +243,8 @@
     "docs": "Route documentation",
     "sectionDocs": "Documentation",
     "stateDocumented": "{{count}} words",
-    "stateUndocumented": "undocumented"
+    "stateUndocumented": "undocumented",
+    "waitTimeout": "Release on its own after"
   },
   "responseTypes": {
     "json": "JSON",
