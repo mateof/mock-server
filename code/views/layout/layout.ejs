@@ -3,6 +3,17 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <script>
+      try {
+        var raiz = document.documentElement;
+        var esquema = localStorage.getItem('mock-server-color-scheme');
+        document.querySelector('meta[name="color-scheme"]').content = esquema || 'light dark';
+        raiz.dataset.accent = localStorage.getItem('mock-server-accent') || 'indigo';
+        raiz.dataset.density = localStorage.getItem('mock-server-density') || 'comfortable';
+        raiz.dataset.bsTheme = esquema || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      } catch (e) {}
+    </script>
     <title><%= __('app.title') %></title>
     <link rel="icon" type="image/x-icon" href="/images/favicon/favicon.ico">
 
@@ -19,6 +30,7 @@
     <!-- App CSS -->
     <link rel="stylesheet" href="css/app.css">
     <link rel="stylesheet" href="css/terminal.css">
+    <link rel="stylesheet" href="/css/theme.css">
 
     <!-- JS Libraries -->
     <script src="https://code.jquery.com/jquery-3.7.1.min.js" integrity="sha256-/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo=" crossorigin="anonymous"></script>
@@ -67,6 +79,7 @@
                 dialog: __('dialog'),
                 apiDocs: __('apiDocs'),
                 contracts: __('contracts'),
+                ui: __('ui'),
                 trafficImport: __('trafficImport'),
                 https: __('https')
             }) %>
@@ -107,6 +120,9 @@
          pantallas, y sin defer porque environments.js ya las usa al arrancar -->
     <%- include('../modals/dialog.ejs') %>
     <script src="/js/dialog.js"></script>
+
+    <%- include('../partials/command-palette.ejs') %>
+    <script src="/js/ui.js" defer></script>
 
     <!-- Toast container -->
     <div id="toastContainer" class="toast-container"></div>

@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const CSS = ['app.css', 'terminal.css', 'style.css']
+const CSS = ['app.css', 'terminal.css', 'style.css', 'theme.css']
     .map(f => path.join(__dirname, '..', '..', 'public', 'css', f));
 
 // Se recogen de donde estén, no solo de :root: puede haberlas en un componente

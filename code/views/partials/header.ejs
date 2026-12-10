@@ -1,23 +1,23 @@
-<nav class="navbar-modern">
-    <div class="d-flex align-items-center justify-content-between w-100">
+<% const pantalla = typeof paginaActual !== 'undefined' ? paginaActual : 'routes'; %>
+<nav class="navbar-modern app-bar">
+    <div class="app-bar-inner">
         <a class="navbar-brand" href="/">
             <img src="/images/favicon/favicon-32x32.png" alt="logo" width="32" height="32">
             <span class="brand-text"><%= __('app.title') %></span>
         </a>
-        <div class="d-flex align-items-center gap-3">
-            <!--
-              Selector de entorno.
-              Va en la barra y no en la cabecera de la tarjeta de rutas porque
-              es estado global de la aplicación, como el idioma o el estado del
-              servidor: decide contra qué se resuelven las variables de TODAS
-              las rutas, no de la lista que estés mirando.
-            -->
+
+        <div class="app-tabs" role="navigation" aria-label="<%= __('ui.mainNav') %>">
+            <a class="btn-nav-top app-tab<%= pantalla === 'routes' ? ' is-current' : '' %>" href="/"
+               <%= pantalla === 'routes' ? 'aria-current=page' : '' %> title="<%= __('routes.title') %>">
+                <i class="fa fa-sitemap"></i>
+                <span class="btn-nav-label"><%= __('ui.routesTab') %></span>
+            </a>
             <!-- Navegación y estado operativo: valen en cualquier pantalla, así
                  que su sitio es la barra y no la cabecera de la lista de rutas -->
             <!-- Sigue siendo un enlace de verdad: si el modal no está en esta
                  pantalla, o el JS no llegó a cargar, navegar sigue funcionando -->
-            <a class="btn-nav-top<%= (typeof paginaActual !== 'undefined' && paginaActual === 'logs') ? ' is-current' : '' %>"
-               href="/logs" title="<%= __('logs.title') %>"
+            <a class="btn-nav-top app-tab<%= pantalla === 'logs' ? ' is-current' : '' %>"
+               href="/logs" title="<%= __('logs.title') %>" <%= pantalla === 'logs' ? 'aria-current=page' : '' %>
                onclick="if (document.getElementById('logsModal')) { LogsView.abrir(); return false; }">
                 <i class="fa fa-list-ul"></i>
                 <span class="btn-nav-label"><%= __('logs.title') %></span>
@@ -25,12 +25,21 @@
             <!-- La documentación de la API es una pantalla entera, no un modal:
                  se abre para tenerla al lado mientras se escribe el script que
                  llama al servidor -->
-            <a class="btn-nav-top<%= (typeof paginaActual !== 'undefined' && paginaActual === 'api-docs') ? ' is-current' : '' %>"
-               href="/api-docs" title="<%= __('apiDocs.title') %>">
+            <a class="btn-nav-top app-tab<%= pantalla === 'api-docs' ? ' is-current' : '' %>"
+               href="/api-docs" title="<%= __('apiDocs.title') %>" <%= pantalla === 'api-docs' ? 'aria-current=page' : '' %>>
                 <i class="fa fa-plug"></i>
                 <span class="btn-nav-label"><%= __('apiDocs.navLabel') %></span>
             </a>
-            <button type="button" class="btn-nav-top"
+        </div>
+
+        <div class="app-bar-actions">
+            <button type="button" class="app-search-trigger" onclick="UI.abrirPaleta()" title="<%= __('ui.paletteHint') %>">
+                <i class="fa fa-search"></i>
+                <span class="app-search-label"><%= __('ui.searchAnything') %></span>
+                <kbd class="app-kbd" data-shortcut-mod>Ctrl K</kbd>
+            </button>
+
+            <button type="button" class="btn-nav-top app-icon-btn"
                     onclick="typeof openList === 'function' ? openList() : (window.location.href = '/')"
                     title="<%= __('routes.pendingList') %>">
                 <i class="fa fa-hourglass-half"></i>
@@ -38,6 +47,13 @@
                 <span id="pendingBadge" class="pending-badge" style="display: none;">0</span>
             </button>
 
+            <!--
+              Selector de entorno.
+              Va en la barra y no en la cabecera de la tarjeta de rutas porque
+              es estado global de la aplicación, como el idioma o el estado del
+              servidor: decide contra qué se resuelven las variables de TODAS
+              las rutas, no de la lista que estés mirando.
+            -->
             <div class="env-selector" id="envSelector">
                 <button class="btn-env" type="button" onclick="EnvModule.toggle()" title="<%= __('env.switchHint') %>">
                     <i class="fa fa-cubes"></i>
@@ -51,6 +67,46 @@
                     <button type="button" class="env-menu-manage" onclick="EnvModule.openManager()">
                         <i class="fa fa-sliders"></i> <%= __('env.manage') %>
                     </button>
+                </div>
+            </div>
+
+            <button type="button" class="app-icon-btn appearance-trigger" popovertarget="appearancePanel" title="<%= __('ui.appearance') %>" aria-label="<%= __('ui.appearance') %>">
+                <i class="fa fa-adjust"></i>
+            </button>
+            <div id="appearancePanel" class="appearance-panel" popover aria-label="<%= __('ui.appearance') %>">
+                <div class="appearance-section">
+                    <div class="appearance-title"><%= __('ui.colorScheme') %></div>
+                    <div class="appearance-segmented" role="radiogroup" aria-label="<%= __('ui.colorScheme') %>">
+                        <button type="button" role="radio" data-scheme="system">
+                            <i class="fa fa-desktop"></i> <span><%= __('ui.schemeSystem') %></span>
+                        </button>
+                        <button type="button" role="radio" data-scheme="light">
+                            <i class="fa fa-sun-o"></i> <span><%= __('ui.schemeLight') %></span>
+                        </button>
+                        <button type="button" role="radio" data-scheme="dark">
+                            <i class="fa fa-moon-o"></i> <span><%= __('ui.schemeDark') %></span>
+                        </button>
+                    </div>
+                    <div class="appearance-note" id="appearanceSystemNote"></div>
+                </div>
+                <div class="appearance-section">
+                    <div class="appearance-title"><%= __('ui.accent') %></div>
+                    <div class="appearance-swatches" role="radiogroup" aria-label="<%= __('ui.accent') %>">
+                        <% ['indigo', 'violet', 'blue', 'teal', 'emerald', 'amber', 'rose'].forEach(function (color) { %>
+                        <button type="button" role="radio" class="swatch swatch-<%= color %>" data-accent="<%= color %>" title="<%= __('ui.accent_' + color) %>" aria-label="<%= __('ui.accent_' + color) %>"></button>
+                        <% }); %>
+                    </div>
+                </div>
+                <div class="appearance-section">
+                    <div class="appearance-title"><%= __('ui.density') %></div>
+                    <div class="appearance-segmented" role="radiogroup" aria-label="<%= __('ui.density') %>">
+                        <button type="button" role="radio" data-density="comfortable">
+                            <i class="fa fa-bars"></i> <span><%= __('ui.densityComfortable') %></span>
+                        </button>
+                        <button type="button" role="radio" data-density="compact">
+                            <i class="fa fa-align-justify"></i> <span><%= __('ui.densityCompact') %></span>
+                        </button>
+                    </div>
                 </div>
             </div>
 

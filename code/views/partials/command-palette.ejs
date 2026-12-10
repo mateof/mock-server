@@ -1,0 +1,15 @@
+<dialog id="commandPalette" class="command-palette" closedby="any" aria-label="<%= __('ui.paletteLabel') %>">
+    <div class="palette-search">
+        <i class="fa fa-search" aria-hidden="true"></i>
+        <input type="text" id="paletteInput" class="palette-input" autofocus autocomplete="off" spellcheck="false"
+               role="combobox" aria-expanded="true" aria-controls="paletteList" aria-autocomplete="list"
+               placeholder="<%= __('ui.palettePlaceholder') %>">
+        <kbd class="app-kbd">Esc</kbd>
+    </div>
+    <ul id="paletteList" class="palette-list" role="listbox" aria-label="<%= __('ui.paletteLabel') %>"></ul>
+    <div class="palette-footer" aria-hidden="true">
+        <span><kbd class="app-kbd">↑</kbd><kbd class="app-kbd">↓</kbd> <%= __('ui.hintMove') %></span>
+        <span><kbd class="app-kbd">↵</kbd> <%= __('ui.hintOpen') %></span>
+        <span><kbd class="app-kbd">Esc</kbd> <%= __('ui.hintClose') %></span>
+    </div>
+</dialog>
