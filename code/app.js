@@ -28,6 +28,7 @@ const accessService = require('./services/access.service');
 const sandboxService = require('./services/sandbox.service');
 const contractService = require('./services/contract.service');
 const mocksDirService = require('./services/mocks-dir.service');
+const httpsService = require('./services/https.service');
 
 // ===== MIDDLEWARES =====
 const routesMiddleware = require('./middlewares/routes.middleware');
@@ -264,6 +265,15 @@ server.on('listening', () => {
   await proxyMiddleware.configureProxy(app);
 
   await mocksDirService.start().catch((e) => console.error(`[APP] Carpeta de mocks: ${e.message}`));
+
+  await httpsService.start({
+    app,
+    host,
+    onServer: (servidorSeguro) => {
+      socketService.attach(servidorSeguro);
+      websocketService.attach(servidorSeguro);
+    }
+  }).catch((e) => console.error(`[APP] HTTPS: ${e.message}`));
 
   console.log('[APP] ==========================================');
   console.log('[APP]      MOCK SERVER LISTO PARA USAR         ');

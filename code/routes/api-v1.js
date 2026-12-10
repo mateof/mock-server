@@ -412,6 +412,27 @@ router.delete('/sessions/:id/store/:key', atiende(async (req) => control.deleteS
 
 router.post('/import/traffic', atiende(async (req) => control.importTraffic(req.body, API)));
 
+router.get('/https', atiende(async () => control.httpsStatus()));
+
+router.put('/https', atiende(async (req) => control.configureHttps({ enabled: bool(req.body.enabled), port: numero(req.body.port) }, API)));
+
+router.post('/https/ca', atiende(async (req) => control.createHttpsCa(req.body, API)));
+
+router.delete('/https/ca', atiende(async () => control.deleteHttpsCa(API)));
+
+router.post('/https/certificate', atiende(async (req) => control.issueHttpsCertificate(req.body, API)));
+
+router.put('/https/certificate', atiende(async (req) => control.uploadHttpsCertificate(req.body, API)));
+
+router.delete('/https/certificate', atiende(async () => control.deleteHttpsCertificate(API)));
+
+router.get('/https/download/:name', atiende(async (req, res) => {
+    const fichero = control.downloadHttps(req.params.name, { password: req.query.password });
+    res.setHeader('Content-Type', fichero.type);
+    res.setHeader('Content-Disposition', `attachment; filename="${fichero.filename}"`);
+    res.send(fichero.content);
+}));
+
 router.get('/mocks-dir', atiende(async () => control.mocksDirStatus()));
 
 router.post('/mocks-dir/sync', atiende(async () => control.syncMocksDir(API)));

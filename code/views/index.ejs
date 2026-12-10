@@ -43,6 +43,9 @@
             <button type="button" class="dropdown-item-modern" onclick="openWSClientsModal(); closeToolsDropdown();">
               <i class="fa fa-plug"></i> <%= __('ws.clientsTitle') %> <span class="ws-clients-badge" id="wsClientsBadge" style="display: none;">0</span>
             </button>
+            <button type="button" class="dropdown-item-modern" onclick="HttpsModule.abrir(); closeToolsDropdown();">
+              <i class="fa fa-lock"></i> <%= __('https.title') %>
+            </button>
             <button type="button" class="dropdown-item-modern" onclick="openMcpModal(); closeToolsDropdown();">
               <i class="fa fa-magic"></i> <%= __('mcp.title') %>
             </button>
@@ -322,11 +325,13 @@
 <%- include('modals/logs') %>
 <%- include('modals/contracts') %>
 <%- include('modals/import-traffic') %>
+<%- include('modals/https') %>
 
 <script src="/js/logs.js"></script>
 <script src="/js/contracts.js"></script>
 <script src="/js/callbacks-editor.js"></script>
 <script src="/js/traffic-import.js"></script>
+<script src="/js/https.js"></script>
 <script src="/js/socket.io.js"></script>
 
 <script>

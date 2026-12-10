@@ -1698,6 +1698,31 @@ router.put('/routes/:id/callbacks', contratoDesdePanel((req) => control.setRoute
 
 router.post('/import/traffic', contratoDesdePanel((req) => control.importTraffic(req.body, PANEL)));
 
+router.get('/https', contratoDesdePanel(() => control.httpsStatus()));
+
+router.put('/https', contratoDesdePanel((req) => control.configureHttps(req.body, PANEL)));
+
+router.post('/https/ca', contratoDesdePanel((req) => control.createHttpsCa(req.body, PANEL)));
+
+router.delete('/https/ca', contratoDesdePanel(() => control.deleteHttpsCa(PANEL)));
+
+router.post('/https/certificate', contratoDesdePanel((req) => control.issueHttpsCertificate(req.body, PANEL)));
+
+router.put('/https/certificate', contratoDesdePanel((req) => control.uploadHttpsCertificate(req.body, PANEL)));
+
+router.delete('/https/certificate', contratoDesdePanel(() => control.deleteHttpsCertificate(PANEL)));
+
+router.get('/https/download/:name', (req, res) => {
+    try {
+        const fichero = control.downloadHttps(req.params.name, { password: req.query.password });
+        res.setHeader('Content-Type', fichero.type);
+        res.setHeader('Content-Disposition', `attachment; filename="${fichero.filename}"`);
+        res.send(fichero.content);
+    } catch (err) {
+        res.status(err.code === 'not_found' ? 404 : 400).json({ error: err.message });
+    }
+});
+
 router.get('/contracts', contratoDesdePanel(() => control.listContracts()));
 
 router.post('/contracts', contratoDesdePanel((req) => control.createContract(req.body, PANEL)));

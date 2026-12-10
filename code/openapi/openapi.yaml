@@ -98,6 +98,11 @@ tags:
       usual; in `enforce` mode a request that breaks it gets the 400 the real API would give. Responses are
       only ever flagged. A route with `contract_validation: off`, or a request with `X-Mock-Contract: off`,
       is not checked, for trying things the contract does not allow.
+  - name: HTTPS
+    description: |
+      An HTTPS listener next to the HTTP one, with certificates from a local CA the server creates (as mkcert
+      does) or one of your own. Trust the CA once on each device and every certificate it issues is valid
+      there. MOCK_SERVER_HTTPS_PORT turns it on from the environment.
   - name: Sessions
     description: |
       Requests that carry an `X-Mock-Session` header get their own scenario counters, their own set of
@@ -2193,6 +2198,156 @@ paths:
                     items: { type: object, additionalProperties: true }
         '400': { $ref: '#/components/responses/BadRequest' }
 
+  /https:
+    get:
+      tags: [HTTPS]
+      summary: HTTPS listener, local CA and certificate
+      operationId: httpsStatus
+      responses:
+        '200':
+          description: State, with what needs attention in `warnings`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HttpsStatus' }
+    put:
+      tags: [HTTPS]
+      summary: Turn HTTPS on or off, or move it to another port
+      operationId: configureHttps
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                port: { type: integer, minimum: 1, maximum: 65535, default: 3443 }
+      responses:
+        '200':
+          description: State after the change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HttpsStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /https/ca:
+    post:
+      tags: [HTTPS]
+      summary: Create the local CA
+      description: A root certificate valid for ten years. Its key never leaves the server. Replacing it means trusting the new one again on every device.
+      operationId: createHttpsCa
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                days: { type: integer }
+                replace: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HttpsStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      tags: [HTTPS]
+      summary: Delete the local CA
+      description: The certificate it issued keeps working until it expires, but no new one can be issued.
+      operationId: deleteHttpsCa
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HttpsStatus' }
+
+  /https/certificate:
+    post:
+      tags: [HTTPS]
+      summary: Issue the server certificate with the local CA
+      description: |
+        For the names and addresses given, or by default for localhost, this machine's name and every
+        address it has on the network. Valid for 825 days, the most iOS accepts. It replaces the current
+        certificate without restarting the listener.
+      operationId: issueHttpsCertificate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                hosts: { type: array, items: { type: string } }
+                days: { type: integer, maximum: 825 }
+      responses:
+        '200':
+          description: Issued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HttpsStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    put:
+      tags: [HTTPS]
+      summary: Use your own certificate
+      description: PEM certificate (with its chain after it) and key, or a PKCS#12 file in base64 with its password.
+      operationId: uploadHttpsCertificate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cert: { type: string }
+                key: { type: string }
+                pfx: { type: string, description: 'PKCS#12 (.p12 / .pfx) in base64' }
+                password: { type: string }
+      responses:
+        '200':
+          description: Installed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HttpsStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      tags: [HTTPS]
+      summary: Remove the certificate
+      description: The HTTPS listener stops until there is a certificate again.
+      operationId: deleteHttpsCertificate
+      responses:
+        '200':
+          description: Removed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HttpsStatus' }
+
+  /https/download/{name}:
+    get:
+      tags: [HTTPS]
+      summary: Download the CA or the certificate
+      description: |
+        `ca.pem`, `ca.cer` (DER, for Windows and Android) and `ca.mobileconfig` (an iOS profile) are what a
+        device needs to trust the CA. `certificate.pem`, `fullchain.pem`, `key.pem` and `bundle.p12`
+        (`?password=`) are the server's own certificate, to reuse elsewhere. The CA key is never offered.
+      operationId: downloadHttps
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string, enum: [ca.pem, ca.cer, ca.mobileconfig, certificate.pem, fullchain.pem, key.pem, bundle.p12] }
+        - name: password
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: The file
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /mocks-dir:
     get:
       tags: [Routes]
@@ -2636,6 +2791,37 @@ components:
         error: Route 42 not found
         code: not_found
 
+    HttpsCertificate:
+      type: object
+      nullable: true
+      properties:
+        subject: { type: string }
+        issuer: { type: string }
+        names: { type: array, items: { type: string } }
+        valid_from: { type: string, format: date-time }
+        valid_to: { type: string, format: date-time }
+        expired: { type: boolean }
+        days_left: { type: integer }
+        sha256: { type: string }
+        self_signed: { type: boolean }
+        source: { type: string, enum: [issued, custom] }
+    HttpsStatus:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        port: { type: integer }
+        managed_by_env: { type: boolean }
+        listening: { type: boolean }
+        listening_port: { type: integer, nullable: true }
+        error: { type: string, nullable: true }
+        urls: { type: array, items: { type: string } }
+        ca: { $ref: '#/components/schemas/HttpsCertificate' }
+        certificate: { $ref: '#/components/schemas/HttpsCertificate' }
+        suggested_hosts: { type: array, items: { type: string } }
+        warnings:
+          type: array
+          items: { type: string }
+          description: 'no_ca, no_certificate, expired, expires_soon, ca_deleted or missing_addresses:<ip,...> (addresses of this machine the certificate does not cover)'
     MocksDirStatus:
       type: object
       properties:

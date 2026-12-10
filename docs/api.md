@@ -217,6 +217,10 @@ document at `/api/v1/openapi.json` and `/api/v1/openapi.yaml`.
 | GET / PUT / DELETE | `/api/v1/sessions/{id}/store` | Read, seed or empty a session's `ms.store` |
 | PUT / DELETE | `/api/v1/sessions/{id}/store/{key}` | One value of it |
 | POST | `/api/v1/routes/try` | Call a route through this server and see the answer |
+| GET / PUT | `/api/v1/https` | HTTPS listener: state, on/off and port, see [HTTPS](https.md) |
+| POST / DELETE | `/api/v1/https/ca` | Local CA |
+| POST / PUT / DELETE | `/api/v1/https/certificate` | Issue, install your own or remove the certificate |
+| GET | `/api/v1/https/download/{name}` | CA and certificate files |
 | GET | `/api/v1/mocks-dir` | Files of the mocks folder and the routes they gave, see [Mocks folder](mocks-dir.md) |
 | POST | `/api/v1/mocks-dir/sync` | Read the mocks folder now |
 | POST | `/api/v1/import/traffic` | Turn a HAR, a Postman collection or a curl command into mocks, see [Importing traffic](traffic-import.md) |

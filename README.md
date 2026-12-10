@@ -100,6 +100,7 @@ A powerful HTTP mocking and proxying application built with Express.js and Node.
   - See [Scripting Documentation](docs/proxy-scripting.md) for details
 
 - **Stateful Scenarios** - Answer differently depending on how many times a route was called
+- **HTTPS** - A second port with HTTPS and a local CA to trust once per device (iOS apps, Secure cookies), or a certificate of your own. See [HTTPS](docs/https.md)
 - **Mocks Folder** - Keep mocks as YAML or JSON files next to your tests; the server follows the folder as its source of truth and never writes to it. See [Mocks folder](docs/mocks-dir.md)
 - **Import Traffic** - Turn a HAR from DevTools, a Postman collection with examples or a curl command into mock routes. See [Importing traffic](docs/traffic-import.md)
 - **Callbacks** - After answering, a route calls a URL on its own (a payment confirmation, a job finished), with the request and the answer available in templates. See [Callbacks](docs/callbacks.md)
@@ -356,6 +357,7 @@ podman compose up -d --build
 |----------|---------|-------------|
 | `PORT` | 3880 | Server port |
 | `TZ` | Europe/Madrid | Timezone |
+| `MOCK_SERVER_HTTPS_PORT` | - | Turn on the HTTPS listener on this port. Certificates live in `data/certs`. See [HTTPS](docs/https.md) |
 | `MOCK_SERVER_MOCKS_DIR` | - | Folder of YAML/JSON route files the server keeps its routes in step with. See [Mocks folder](docs/mocks-dir.md) |
 | `MOCK_SERVER_MOCKS_POLL_SECONDS` | 5 | How often the mocks folder is checked for changes, besides file watching. `0` turns it off |
 | `MOCK_SERVER_SESSION_TTL_MINUTES` | 60 | How long a session with no traffic keeps its counters, overrides and store |

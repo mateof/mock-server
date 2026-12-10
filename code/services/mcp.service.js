@@ -368,6 +368,30 @@ function buildServer() {
         search: z.string().optional()
     };
 
+    server.registerTool('https_status', {
+        title: 'HTTPS and certificates',
+        description: 'Whether the HTTPS listener is on, its addresses, the local CA, the certificate (names, expiry, fingerprint) and warnings: no CA, no certificate, expiring, or an address of this machine the certificate does not cover. Mobile apps (iOS requires HTTPS) need this to reach the mocks.',
+        inputSchema: {}
+    }, async () => run('https_status', async () => ok(control.httpsStatus())));
+
+    server.registerTool('configure_https', {
+        title: 'Set up HTTPS',
+        description: "Manages HTTPS. action 'enable'/'disable' turns the listener on or off (port optional, 3443 by default); 'create_ca' makes the local CA devices trust once (replace to make a new one); 'issue' signs the server certificate with it, by default for localhost, this machine's name and all its network addresses (pass hosts to choose); 'delete_certificate' and 'delete_ca' remove them. To install a certificate of your own, or to download the CA for a phone, use the panel or the HTTP API.",
+        inputSchema: {
+            action: z.enum(['enable', 'disable', 'create_ca', 'issue', 'delete_certificate', 'delete_ca']),
+            port: z.number().optional(),
+            hosts: z.array(z.string()).optional(),
+            name: z.string().optional(),
+            replace: z.boolean().optional()
+        }
+    }, async (args) => run('configure_https', async () => {
+        if (args.action === 'enable' || args.action === 'disable') return ok(await control.configureHttps({ enabled: args.action === 'enable', port: args.port }, MCP));
+        if (args.action === 'create_ca') return ok(control.createHttpsCa(args, MCP));
+        if (args.action === 'issue') return ok(control.issueHttpsCertificate(args, MCP));
+        if (args.action === 'delete_ca') return ok(control.deleteHttpsCa(MCP));
+        return ok(control.deleteHttpsCertificate(MCP));
+    }));
+
     server.registerTool('mocks_dir', {
         title: 'Mocks folder',
         description: "With MOCK_SERVER_MOCKS_DIR set, JSON/YAML files in that folder define routes (same fields as create_route plus sequence, callbacks and docs) and the folder is their source of truth: editing a file updates its routes, deleting it removes them. The server never writes to the folder, and routes made by hand are not touched. action 'status' reports files, routes and errors; 'sync' reads the folder now. To change one of those routes for good, edit its file, not the route.",

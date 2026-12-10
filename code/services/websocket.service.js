@@ -18,7 +18,11 @@ const clientIntervals = new Map();
  */
 function init(server) {
     wss = new WebSocketServer({ noServer: true });
+    attach(server);
+    escucharConexiones();
+}
 
+function attach(server) {
     server.on('upgrade', async (request, socket, head) => {
         // Ignore socket.io upgrade requests
         if (request.url && request.url.startsWith('/socket.io')) {
@@ -39,7 +43,9 @@ function init(server) {
             wss.emit('connection', ws, request, route);
         });
     });
+}
 
+function escucharConexiones() {
     wss.on('connection', async (ws, request, route) => {
         const clientId = crypto.randomUUID();
         const pathname = request.url.split('?')[0];
@@ -301,6 +307,7 @@ function broadcastClientsUpdate() {
 }
 
 exports.init = init;
+exports.attach = attach;
 exports.getConnectedClients = getConnectedClients;
 exports.sendMessageToClients = sendMessageToClients;
 exports.disconnectClient = disconnectClient;

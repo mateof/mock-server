@@ -33,6 +33,7 @@ const contractService = require('./contract.service');
 const callbackService = require('./callback.service');
 const trafficImport = require('./traffic-import.service');
 const mocksDirService = require('./mocks-dir.service');
+const httpsService = require('./https.service');
 const environmentService = require('./environment.service');
 const websocketService = require('./websocket.service');
 const versionService = require('./version.service');
@@ -817,6 +818,69 @@ async function setWebsocketMessages(id, { messages }, { source } = {}) {
 
     anotar(source, `${messages.length} WebSocket message(s) on route ${id}`);
     return { updated: true, route: toRouteView(await routesService.getRoute(id), { detailed: true }) };
+}
+
+function conErrorHttps(fn) {
+    try {
+        return fn();
+    } catch (e) {
+        if (e instanceof httpsService.HttpsError) throw invalid(e.message);
+        if (e && e.code === 'not_found') throw notFound(e.message);
+        throw e;
+    }
+}
+
+function httpsStatus() {
+    return httpsService.status();
+}
+
+async function configureHttps({ enabled, port } = {}, { source } = {}) {
+    const resultado = await conErrorHttpsAsync(() => httpsService.configure({ enabled, port }));
+    anotar(source, `HTTPS ${resultado.enabled ? `on, port ${resultado.port}` : 'off'}`);
+    return resultado;
+}
+
+async function conErrorHttpsAsync(fn) {
+    try {
+        return await fn();
+    } catch (e) {
+        if (e instanceof httpsService.HttpsError) throw invalid(e.message);
+        throw e;
+    }
+}
+
+function createHttpsCa({ name, days, replace } = {}, { source } = {}) {
+    const resultado = conErrorHttps(() => httpsService.createCa({ name, days, replace }));
+    anotar(source, 'local CA created', 'warning');
+    return resultado;
+}
+
+function deleteHttpsCa({ source } = {}) {
+    const resultado = httpsService.deleteCa();
+    anotar(source, 'local CA deleted', 'warning');
+    return resultado;
+}
+
+function issueHttpsCertificate({ hosts, days } = {}, { source } = {}) {
+    const resultado = conErrorHttps(() => httpsService.issue({ hosts, days }));
+    anotar(source, `HTTPS certificate issued for ${resultado.certificate.names.length} names`);
+    return resultado;
+}
+
+function uploadHttpsCertificate(args = {}, { source } = {}) {
+    const resultado = conErrorHttps(() => httpsService.uploadCustom(args));
+    anotar(source, 'custom HTTPS certificate installed');
+    return resultado;
+}
+
+function deleteHttpsCertificate({ source } = {}) {
+    const resultado = httpsService.deleteCertificate();
+    anotar(source, 'HTTPS certificate deleted', 'warning');
+    return resultado;
+}
+
+function downloadHttps(name, options = {}) {
+    return conErrorHttps(() => httpsService.download(name, options));
 }
 
 function mocksDirStatus() {
@@ -1679,6 +1743,14 @@ module.exports = {
     listScenarios,
     importTraffic,
     mocksDirStatus,
+    httpsStatus,
+    configureHttps,
+    createHttpsCa,
+    deleteHttpsCa,
+    issueHttpsCertificate,
+    uploadHttpsCertificate,
+    deleteHttpsCertificate,
+    downloadHttps,
     syncMocksDir,
     setRouteCallbacks,
     listCallbacks,

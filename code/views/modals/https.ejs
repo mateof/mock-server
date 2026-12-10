@@ -1,0 +1,102 @@
+<div class="modal fade modal-modern" id="httpsModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="fa fa-lock me-2"></i><%= __('https.title') %></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+
+      <div class="modal-body">
+        <div class="env-help">
+          <i class="fa fa-info-circle"></i>
+          <span><%= __('https.help') %></span>
+        </div>
+
+        <div id="httpsWarnings"></div>
+
+        <section class="https-card">
+          <h6><i class="fa fa-server"></i> <%= __('https.listener') %></h6>
+          <div class="d-flex gap-3 flex-wrap align-items-end">
+            <label class="d-flex align-items-center gap-2 mb-0">
+              <input type="checkbox" id="httpsEnabled"> <%= __('https.enabled') %>
+            </label>
+            <label class="contract-field">
+              <span><%= __('https.port') %></span>
+              <input type="number" min="1" max="65535" class="form-control-modern form-control-sm" id="httpsPort" style="width: 110px;">
+            </label>
+            <button type="button" class="btn-modern btn-modern-primary btn-sm" id="httpsSave" onclick="HttpsModule.guardar()">
+              <i class="fa fa-save"></i> <%= __('buttons.save') %>
+            </button>
+          </div>
+          <div id="httpsEnvNote" class="form-text" style="display: none;"><%= __('https.managedByEnv') %></div>
+          <div id="httpsUrls" class="https-urls"></div>
+        </section>
+
+        <section class="https-card">
+          <h6><i class="fa fa-certificate"></i> <%= __('https.ca') %></h6>
+          <div id="httpsCa"></div>
+        </section>
+
+        <section class="https-card">
+          <h6><i class="fa fa-id-card-o"></i> <%= __('https.certificate') %></h6>
+          <div id="httpsCert"></div>
+
+          <details class="contracts-add mt-3" id="httpsIssueBox">
+            <summary><i class="fa fa-magic"></i> <%= __('https.issueTitle') %></summary>
+            <label class="form-label-modern mt-2" for="httpsHosts"><%= __('https.hosts') %></label>
+            <textarea class="form-control-modern font-monospace" id="httpsHosts" rows="4"></textarea>
+            <div class="form-text"><%= __('https.hostsHelp') %></div>
+            <div class="d-flex justify-content-end mt-2">
+              <button type="button" class="btn-modern btn-modern-primary btn-sm" onclick="HttpsModule.emitir()">
+                <i class="fa fa-magic"></i> <%= __('https.issue') %>
+              </button>
+            </div>
+          </details>
+
+          <details class="contracts-add mt-2" id="httpsUploadBox">
+            <summary><i class="fa fa-upload"></i> <%= __('https.uploadTitle') %></summary>
+            <div class="row g-2 mt-1">
+              <div class="col-md-6">
+                <label class="form-label-modern" for="httpsCustomCert"><%= __('https.customCert') %></label>
+                <textarea class="form-control-modern font-monospace" id="httpsCustomCert" rows="5" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label-modern" for="httpsCustomKey"><%= __('https.customKey') %></label>
+                <textarea class="form-control-modern font-monospace" id="httpsCustomKey" rows="5" placeholder="-----BEGIN PRIVATE KEY-----"></textarea>
+              </div>
+              <div class="col-12 d-flex gap-2 flex-wrap align-items-center">
+                <label class="btn-modern btn-modern-secondary btn-sm mb-0" for="httpsP12">
+                  <i class="fa fa-folder-open"></i> <%= __('https.fromP12') %>
+                </label>
+                <input type="file" id="httpsP12" accept=".p12,.pfx" style="display: none;" onchange="HttpsModule.leerP12(this)">
+                <span id="httpsP12Name" style="color: var(--text-muted); font-size: 0.85rem;"></span>
+                <input type="password" class="form-control-modern form-control-sm" id="httpsP12Password" placeholder="<%= __('https.p12Password') %>" style="max-width: 220px;">
+                <div class="ms-auto">
+                  <button type="button" class="btn-modern btn-modern-primary btn-sm" onclick="HttpsModule.subir()">
+                    <i class="fa fa-upload"></i> <%= __('https.upload') %>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <details class="https-card">
+          <summary><i class="fa fa-question-circle"></i> <%= __('https.trustTitle') %></summary>
+          <ul class="https-trust">
+            <li><strong>macOS:</strong> <%= __('https.trustMac') %></li>
+            <li><strong>Windows:</strong> <%= __('https.trustWindows') %></li>
+            <li><strong>iOS / iPadOS:</strong> <%= __('https.trustIos') %></li>
+            <li><strong>Android:</strong> <%= __('https.trustAndroid') %></li>
+            <li><strong>Linux:</strong> <%= __('https.trustLinux') %></li>
+            <li><strong><%= __('https.trustTools') %>:</strong> <code>curl --cacert mock-server-ca.pem</code> · <code>NODE_EXTRA_CA_CERTS=mock-server-ca.pem</code> · <code>REQUESTS_CA_BUNDLE</code> (Python)</li>
+          </ul>
+        </details>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn-modern btn-modern-secondary" data-bs-dismiss="modal"><%= __('buttons.close') %></button>
+      </div>
+    </div>
+  </div>
+</div>
