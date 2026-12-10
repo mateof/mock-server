@@ -419,11 +419,302 @@ const UI = (() => {
     }
   }
 
+  const ANCHO_INDICE = 'mock-server-route-nav-width';
+  const ANCHO_MINIMO = 200;
+
+  function iniciarIndiceRedimensionable() {
+    const layout = document.querySelector('.route-modal-layout');
+    const asa = document.getElementById('routeNavResizer');
+    const panel = document.getElementById('routeNavPanel');
+    if (!layout || !asa || !panel) return;
+
+    const maximo = () => Math.max(ANCHO_MINIMO, Math.min(720, Math.round(layout.clientWidth * 0.6)));
+    const anchoActual = () => Math.round(panel.getBoundingClientRect().width);
+    const anunciar = () => {
+      asa.setAttribute('aria-valuemin', String(ANCHO_MINIMO));
+      asa.setAttribute('aria-valuemax', String(maximo()));
+      asa.setAttribute('aria-valuenow', String(anchoActual()));
+    };
+    const aplicar = (px, persistir) => {
+      const ancho = Math.round(Math.min(maximo(), Math.max(ANCHO_MINIMO, px)));
+      layout.style.setProperty('--route-nav-width', `${ancho}px`);
+      if (persistir) guardar(ANCHO_INDICE, String(ancho));
+      anunciar();
+    };
+
+    const guardado = Number(leer(ANCHO_INDICE));
+    if (guardado >= ANCHO_MINIMO) layout.style.setProperty('--route-nav-width', `${guardado}px`);
+
+    asa.addEventListener('pointerdown', (evento) => {
+      if (evento.button !== 0) return;
+      evento.preventDefault();
+      asa.setPointerCapture(evento.pointerId);
+      const origen = evento.clientX;
+      const inicial = anchoActual();
+      layout.classList.add('is-resizing');
+      const mover = (e) => aplicar(inicial + e.clientX - origen, false);
+      const soltar = () => {
+        asa.removeEventListener('pointermove', mover);
+        asa.removeEventListener('pointerup', soltar);
+        asa.removeEventListener('pointercancel', soltar);
+        layout.classList.remove('is-resizing');
+        aplicar(anchoActual(), true);
+      };
+      asa.addEventListener('pointermove', mover);
+      asa.addEventListener('pointerup', soltar);
+      asa.addEventListener('pointercancel', soltar);
+    });
+
+    asa.addEventListener('keydown', (evento) => {
+      const paso = evento.shiftKey ? 80 : 24;
+      const destinos = {
+        ArrowLeft: () => anchoActual() - paso,
+        ArrowRight: () => anchoActual() + paso,
+        Home: () => ANCHO_MINIMO,
+        End: () => maximo(),
+      };
+      if (!destinos[evento.key]) return;
+      evento.preventDefault();
+      aplicar(destinos[evento.key](), true);
+    });
+
+    asa.addEventListener('dblclick', () => {
+      layout.style.removeProperty('--route-nav-width');
+      guardar(ANCHO_INDICE, null);
+      anunciar();
+    });
+
+    const modal = document.getElementById('routesModal');
+    if (modal) modal.addEventListener('shown.bs.modal', anunciar);
+  }
+
+  const CAMPOS_DE_CODIGO = [
+    '#respuesta',
+    '#requestBodyExample',
+    '[id^="sequence-response-"]',
+    '[id^="condition-response-"]',
+    '[id^="fallback-response-"]',
+    '[id^="fc-response-"]',
+    '[id^="graphql-op-response-"]',
+    '[id^="ws-msg-response-"]',
+    '[id^="condition-criteria-"]',
+    '[id^="fc-criteria-"]',
+    '[id^="prt-"]',
+    '[id^="prh-"]',
+  ].join(', ');
+  const CAMPOS_DE_TEXTO = '#description';
+  const CRITERIOS = /^(condition|fc)-criteria-/;
+  const VALOR_NATIVO = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+
+  const envolver = (clase, texto) => `<span class="tk-${clase}">${escapar(texto)}</span>`;
+
+  function conPlantillas(texto, clase) {
+    return texto.split(/(\{\{[\s\S]*?\}\})/).map((trozo) => {
+      if (!trozo) return '';
+      return /^\{\{[\s\S]*\}\}$/.test(trozo) ? envolver('template', trozo) : clase ? envolver(clase, trozo) : escapar(trozo);
+    }).join('');
+  }
+
+  function colorearJson(texto) {
+    const patron = /("(?:\\.|[^"\\\n])*")(\s*:)?|(\{\{[\s\S]*?\}\})|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([{}[\],:])/g;
+    let html = '';
+    let ultimo = 0;
+    for (const m of texto.matchAll(patron)) {
+      html += escapar(texto.slice(ultimo, m.index));
+      if (m[1]) html += m[2] ? conPlantillas(m[1], 'key') + escapar(m[2]) : conPlantillas(m[1], 'string');
+      else if (m[3]) html += envolver('template', m[3]);
+      else if (m[4]) html += envolver('keyword', m[4]);
+      else if (m[5]) html += envolver('number', m[5]);
+      else html += envolver('punct', m[6]);
+      ultimo = m.index + m[0].length;
+    }
+    return html + escapar(texto.slice(ultimo));
+  }
+
+  function colorearMarcado(texto) {
+    const patron = /(<!--[\s\S]*?(?:-->|$))|(<!\[CDATA\[[\s\S]*?(?:\]\]>|$))|(<[!?]?\/?)([\w:.-]+)([^<>]*?)(\/?\??>)|(\{\{[\s\S]*?\}\})/g;
+    let html = '';
+    let ultimo = 0;
+    for (const m of texto.matchAll(patron)) {
+      html += escapar(texto.slice(ultimo, m.index));
+      if (m[1]) html += envolver('comment', m[1]);
+      else if (m[2]) html += envolver('string', m[2]);
+      else if (m[7]) html += envolver('template', m[7]);
+      else {
+        const atributos = m[5].replace(/([\w:.-]+)(\s*=\s*)?("[^"]*"|'[^']*')?|([\s\S])/g, (todo, nombre, igual, valor, otro) => {
+          if (otro !== undefined) return escapar(otro);
+          return envolver('attr', nombre) + (igual ? escapar(igual) : '') + (valor ? conPlantillas(valor, 'string') : '');
+        });
+        html += envolver('punct', m[3]) + envolver('tag', m[4]) + atributos + envolver('punct', m[6]);
+      }
+      ultimo = m.index + m[0].length;
+    }
+    return html + conPlantillas(texto.slice(ultimo));
+  }
+
+  const PALABRAS_JS = new Set(['const', 'let', 'var', 'function', 'return', 'if', 'else', 'for', 'while', 'do', 'new', 'typeof', 'instanceof', 'in', 'of', 'await', 'async', 'try', 'catch', 'finally', 'throw', 'switch', 'case', 'break', 'continue', 'default', 'delete', 'void', 'class', 'this']);
+  const LITERALES_JS = new Set(['true', 'false', 'null', 'undefined', 'NaN', 'Infinity']);
+
+  function colorearJs(texto) {
+    const patron = /(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\.|[^`\\])*`?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_$][\w$]*)(\s*\()?|(===?|!==?|&&|\|\||[<>]=?|[-+*/%!?:])/g;
+    let html = '';
+    let ultimo = 0;
+    for (const m of texto.matchAll(patron)) {
+      html += escapar(texto.slice(ultimo, m.index));
+      if (m[1]) html += envolver('comment', m[1]);
+      else if (m[2]) html += envolver('string', m[2]);
+      else if (m[3]) html += envolver('number', m[3]);
+      else if (m[4]) {
+        const clase = PALABRAS_JS.has(m[4]) ? 'control' : LITERALES_JS.has(m[4]) ? 'keyword' : m[5] ? 'function' : 'variable';
+        html += envolver(clase, m[4]) + (m[5] ? escapar(m[5]) : '');
+      } else html += envolver('operator', m[6]);
+      ultimo = m.index + m[0].length;
+    }
+    return html + escapar(texto.slice(ultimo));
+  }
+
+  function lenguajeDe(campo) {
+    if (CRITERIOS.test(campo.id)) return 'js';
+    const inicio = campo.value.trimStart()[0];
+    if (inicio === '{' || inicio === '[') return 'json';
+    if (inicio === '<') return 'markup';
+    return 'text';
+  }
+
+  const COLOREADORES = { json: colorearJson, markup: colorearMarcado, js: colorearJs, text: (texto) => conPlantillas(texto) };
+  const ETIQUETAS = { json: 'JSON', markup: 'XML / HTML', js: 'JS', text: '' };
+
+  function pintarCodigo(envoltorio) {
+    const campo = envoltorio.querySelector('textarea');
+    const destino = envoltorio.querySelector('.code-highlight code');
+    if (!campo || !destino) return;
+    const lenguaje = lenguajeDe(campo);
+    const texto = campo.value;
+    destino.innerHTML = COLOREADORES[lenguaje](texto) + (texto.endsWith('\n') || !texto ? ' ' : '');
+    envoltorio.dataset.lang = lenguaje;
+    const etiqueta = envoltorio.querySelector('.code-field-lang');
+    if (etiqueta) etiqueta.textContent = ETIQUETAS[lenguaje];
+    sincronizarDesplazamiento(envoltorio);
+  }
+
+  function sincronizarDesplazamiento(envoltorio) {
+    const campo = envoltorio.querySelector('textarea');
+    const codigo = envoltorio.querySelector('.code-highlight code');
+    if (!campo || !codigo) return;
+    codigo.style.transform = `translate(${-campo.scrollLeft}px, ${-campo.scrollTop}px)`;
+  }
+
+  function tituloDe(campo) {
+    const grupo = campo.closest('.form-group-modern, .form-group, .mb-3');
+    const etiqueta = grupo && grupo.querySelector('label');
+    return etiqueta ? etiqueta.textContent.trim() : '';
+  }
+
+  function ampliar(envoltorio, abrir) {
+    const campo = envoltorio.querySelector('textarea');
+    const boton = envoltorio.querySelector('.code-field-expand');
+    if (abrir) {
+      envoltorio.querySelector('.code-field-title').textContent = tituloDe(campo);
+      envoltorio.setAttribute('popover', 'manual');
+      envoltorio.showPopover();
+      envoltorio.classList.add('is-maximized');
+    } else {
+      envoltorio.classList.remove('is-maximized');
+      if (envoltorio.matches(':popover-open')) envoltorio.hidePopover();
+      envoltorio.removeAttribute('popover');
+    }
+    if (boton) {
+      boton.title = t(abrir ? 'ui.restore' : 'ui.maximize');
+      boton.setAttribute('aria-label', boton.title);
+      boton.setAttribute('aria-pressed', String(abrir));
+      boton.querySelector('.fa').className = `fa ${abrir ? 'fa-compress' : 'fa-expand'}`;
+    }
+    campo.focus();
+    sincronizarDesplazamiento(envoltorio);
+  }
+
+  function mejorarCampo(campo, conColores) {
+    if (campo.closest('.code-field')) return;
+    const envoltorio = document.createElement('div');
+    envoltorio.className = conColores ? 'code-field has-highlight' : 'code-field';
+    campo.parentNode.insertBefore(envoltorio, campo);
+
+    const barra = document.createElement('div');
+    barra.className = 'code-field-bar';
+    barra.innerHTML = `<span class="code-field-title"></span>
+      <span class="code-field-lang"></span>
+      <button type="button" class="code-field-expand" aria-pressed="false" title="${escapar(t('ui.maximize'))}" aria-label="${escapar(t('ui.maximize'))}"><i class="fa fa-expand" aria-hidden="true"></i></button>`;
+    envoltorio.appendChild(barra);
+
+    if (conColores) {
+      const capa = document.createElement('pre');
+      capa.className = 'code-highlight';
+      capa.setAttribute('aria-hidden', 'true');
+      capa.appendChild(document.createElement('code'));
+      envoltorio.appendChild(capa);
+      campo.spellcheck = false;
+      campo.setAttribute('wrap', 'off');
+      campo.setAttribute('autocapitalize', 'off');
+      campo.setAttribute('autocomplete', 'off');
+      Object.defineProperty(campo, 'value', {
+        configurable: true,
+        get() {
+          return VALOR_NATIVO.get.call(this);
+        },
+        set(valor) {
+          VALOR_NATIVO.set.call(this, valor);
+          pintarCodigo(envoltorio);
+        },
+      });
+      campo.addEventListener('input', () => pintarCodigo(envoltorio));
+      campo.addEventListener('scroll', () => sincronizarDesplazamiento(envoltorio));
+    }
+    envoltorio.appendChild(campo);
+
+    barra.querySelector('.code-field-expand').addEventListener('click', () => ampliar(envoltorio, !envoltorio.classList.contains('is-maximized')));
+    envoltorio.addEventListener('keydown', (evento) => {
+      if (evento.key === 'Escape' && envoltorio.classList.contains('is-maximized')) {
+        evento.preventDefault();
+        evento.stopPropagation();
+        ampliar(envoltorio, false);
+      }
+    });
+    if (conColores) pintarCodigo(envoltorio);
+  }
+
+  function mejorarCamposDe(raiz) {
+    if (!raiz.querySelectorAll) return;
+    raiz.querySelectorAll(`textarea:is(${CAMPOS_DE_CODIGO})`).forEach((campo) => mejorarCampo(campo, true));
+    raiz.querySelectorAll(`textarea:is(${CAMPOS_DE_TEXTO})`).forEach((campo) => mejorarCampo(campo, false));
+  }
+
+  function iniciarCamposDeCodigo() {
+    ['routesModal', 'modalLista'].forEach((id) => {
+      const modal = document.getElementById(id);
+      if (!modal) return;
+      mejorarCamposDe(modal);
+      let pendiente = false;
+      new MutationObserver(() => {
+        if (pendiente) return;
+        pendiente = true;
+        queueMicrotask(() => {
+          pendiente = false;
+          mejorarCamposDe(modal);
+        });
+      }).observe(modal, { childList: true, subtree: true });
+      modal.addEventListener('hide.bs.modal', () => {
+        modal.querySelectorAll('.code-field.is-maximized').forEach((envoltorio) => ampliar(envoltorio, false));
+      });
+    });
+  }
+
   function iniciar() {
     iniciarApariencia();
     iniciarTabla();
     iniciarPaleta();
     iniciarAtajos();
+    iniciarIndiceRedimensionable();
+    iniciarCamposDeCodigo();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);

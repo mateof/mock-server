@@ -3405,6 +3405,18 @@
         titulo.textContent = camino || t('form.navigationTree');
       }
 
+      const cabecera = document.getElementById('routeModalPath');
+      if (cabecera) {
+        const camino = valor('ruta').trim();
+        const metodo = (document.getElementById('tipoSelect')?.selectedOptions[0]?.textContent || 'GET').trim().toLowerCase();
+        const insignia = cabecera.querySelector('.badge-modern');
+        insignia.className = `badge-modern badge-${metodo}`;
+        insignia.textContent = metodo.toUpperCase();
+        cabecera.querySelector('.route-modal-path-text').textContent = camino;
+        cabecera.title = camino;
+        cabecera.hidden = !camino;
+      }
+
       const docs = valor('description').trim();
       const palabras = docs ? docs.split(/\s+/).length : 0;
       poner('documentacion', palabras

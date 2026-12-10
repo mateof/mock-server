@@ -1098,6 +1098,10 @@
     "cmdSchemeDark": "Usar tema escuro",
     "cmdSchemeSystem": "Seguir o tema do sistema",
     "cmdDensity": "Cambiar a densidade da táboa",
-    "inactive": "inactiva"
+    "inactive": "inactiva",
+    "resizeNav": "Ancho do índice",
+    "resizeNavHint": "Arrastra para cambiar o ancho. Dobre clic para volver ao de sempre",
+    "maximize": "Ampliar",
+    "restore": "Reducir (Esc)"
   }
 }

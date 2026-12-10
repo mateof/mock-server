@@ -55,10 +55,10 @@ test.describe('apariencia', () => {
 });
 
 test.describe('paleta de comandos', () => {
-    test('con Ctrl+K se busca una ruta y Enter abre su edición', async ({ page, request }) => {
+    test('con Ctrl+K se encuentra una ruta aunque no esté en la página visible de la tabla, y Enter abre su edición', async ({ page, request }) => {
         await crearRuta(request, '/e2e/paleta-destino');
         await page.goto('/');
-        await expect(page.locator('#dtList')).toContainText('/e2e/paleta-destino');
+        await page.waitForFunction(() => $('#dtList').DataTable().rows().data().toArray().some((r) => r.ruta === '/e2e/paleta-destino'));
 
         await page.keyboard.press('Control+k');
         await expect(page.locator('#commandPalette')).toBeVisible();
@@ -126,5 +126,72 @@ test.describe('lista de rutas', () => {
         await page.fill('#filterRouteValue', '/e2e/contador-unica');
 
         await expect(page.locator('#routesCount')).toHaveText(/^1 (de|of) \d+$/);
+    });
+});
+
+test.describe('editor de ruta', () => {
+    test('la cabecera enseña el método y la ruta entera aunque el índice la corte', async ({ page, request }) => {
+        const larga = '/e2e/cabecera/plataforma-co/api/wallet/online/players/profile/details';
+        await crearRuta(request, larga, 'post');
+        await page.goto('/');
+        await page.fill('#filterRouteValue', larga);
+        await page.locator('#dtList tbody tr', { hasText: larga }).locator('.btn-icon-warning').click();
+
+        await expect(page.locator('#routeModalPath .route-modal-path-text')).toHaveText(larga);
+        await expect(page.locator('#routeModalPath .badge-modern')).toHaveText('POST');
+    });
+
+    test('el índice se ensancha arrastrando su borde y recuerda el ancho al volver a abrir', async ({ page }) => {
+        await page.goto('/');
+        await page.click('.btn-new-route');
+        const panel = page.locator('#routeNavPanel');
+        await expect(panel).toBeVisible();
+        const antes = (await panel.boundingBox()).width;
+        const asa = await page.locator('#routeNavResizer').boundingBox();
+        await page.mouse.move(asa.x + asa.width / 2, asa.y + 100);
+        await page.mouse.down();
+        await page.mouse.move(asa.x + asa.width / 2 + 150, asa.y + 100, { steps: 5 });
+        await page.mouse.up();
+        const despues = (await panel.boundingBox()).width;
+        expect(despues).toBeGreaterThan(antes + 100);
+
+        await page.reload();
+        await page.click('.btn-new-route');
+        await expect(panel).toBeVisible();
+        await expect.poll(async () => Math.round((await panel.boundingBox()).width)).toBe(Math.round(despues));
+    });
+
+    test('la respuesta se colorea y lo escrito sigue siendo el valor del campo', async ({ page }) => {
+        await page.goto('/');
+        await page.click('.btn-new-route');
+        await page.fill('#respuesta', '{"clave": 1}');
+
+        await expect(page.locator('.code-field:has(#respuesta) .tk-key')).toHaveText('"clave"');
+        await expect(page.locator('.code-field:has(#respuesta) .tk-number')).toHaveText('1');
+        expect(await page.inputValue('#respuesta')).toBe('{"clave": 1}');
+    });
+
+    test('un valor puesto desde el código, como al formatear, también se colorea', async ({ page }) => {
+        await page.goto('/');
+        await page.click('.btn-new-route');
+        await page.fill('#respuesta', '{"a":true}');
+        await page.click('#btnFormatJson');
+
+        await expect(page.locator('.code-field:has(#respuesta) .code-highlight')).toContainText('"a": true');
+        await expect(page.locator('.code-field:has(#respuesta) .tk-keyword')).toHaveText('true');
+    });
+
+    test('ampliar un campo lo pone por encima de todo y Esc lo devuelve sin cerrar el modal', async ({ page }) => {
+        await page.goto('/');
+        await page.click('.btn-new-route');
+        await page.locator('#respuesta').hover();
+        await page.click('.code-field:has(#respuesta) .code-field-expand');
+
+        await expect(page.locator('.code-field:has(#respuesta)')).toHaveClass(/is-maximized/);
+        await expect(page.locator('#respuesta')).toBeFocused();
+        await page.keyboard.press('Escape');
+
+        await expect(page.locator('.code-field:has(#respuesta)')).not.toHaveClass(/is-maximized/);
+        await expect(page.locator('#routesModal')).toBeVisible();
     });
 });

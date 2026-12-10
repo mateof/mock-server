@@ -1098,6 +1098,10 @@
     "cmdSchemeDark": "Use dark theme",
     "cmdSchemeSystem": "Follow the system theme",
     "cmdDensity": "Toggle table density",
-    "inactive": "inactive"
+    "inactive": "inactive",
+    "resizeNav": "Index width",
+    "resizeNavHint": "Drag to change the width. Double-click to reset it",
+    "maximize": "Expand",
+    "restore": "Shrink (Esc)"
   }
 }
