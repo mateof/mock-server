@@ -11,7 +11,7 @@ const { askNumber } = require('./prompt');
 const loginItem = require('./login-item');
 const { createUpdater } = require('./update/service');
 
-const TRAY_ICON = path.join(__dirname, 'assets', 'tray.png');
+const TRAY_ICON = path.join(__dirname, 'assets', process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png');
 const DARK_BACKGROUND = '#12131c';
 const LIGHT_BACKGROUND = '#f4f5fb';
 const PLAIN_HTTP_WARNING =
