@@ -1368,7 +1368,9 @@
 
   // Con scroll o cambio de tamaño el botón se mueve y el menú se quedaría
   // flotando donde estaba
-  function recolocarMenusFlotantes() {
+  function recolocarMenusFlotantes(evento) {
+    const origen = evento && evento.type === 'scroll' ? evento.target : null;
+    if (origen instanceof Element && origen.closest('.tags-filter-menu, .dropdown-menu-modern')) return;
     posicionarMenuTags();
     posicionarMenuHerramientas();
     if (typeof Bulk !== 'undefined') Bulk.recolocar();
