@@ -1,44 +1,58 @@
 <!-- Tag Manager Modal -->
-<div id="tagManagerModal" class="tag-manager-modal" style="display: none;">
+<div id="tagManagerModal" class="tag-manager-modal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="tagManagerTitle">
   <div class="tag-manager-content">
     <div class="tag-manager-header">
-      <h5><i class="fa fa-tags me-2"></i><%= __('form.manageTags') %></h5>
-      <button type="button" class="btn-close" onclick="closeTagManager()"></button>
+      <h5 id="tagManagerTitle"><i class="fa fa-tags me-2"></i><%= __('form.manageTags') %></h5>
+      <span class="tag-manager-total" id="tagManagerTotal"></span>
+      <button type="button" class="btn-close" onclick="closeTagManager()" aria-label="<%= __('buttons.close') %>"></button>
     </div>
-    <div class="tag-manager-body">
-      <div id="tagManagerList">
-        <!-- Tag list rendered by JS -->
-      </div>
-    </div>
-    <div class="tag-manager-footer">
-      <button type="button" class="btn-modern btn-modern-success" onclick="openTagCreatorFromManager()">
-        <i class="fa fa-plus"></i> <%= __('buttons.newTag') %>
-      </button>
-      <button type="button" class="btn-modern btn-modern-secondary" onclick="closeTagManager()">
-        <%= __('buttons.close') %>
-      </button>
-    </div>
-  </div>
-</div>
 
-<!-- Tag Creator Popup (for creating from manager) -->
-<div id="globalTagCreatorPopup" class="tag-creator-popup" style="display: none;">
-  <div class="tag-creator-content">
-    <label class="form-label-modern"><%= __('form.tagName') %></label>
-    <input type="text" class="form-control-modern" id="globalNewTagName"
-      placeholder="<%= __('form.placeholder.tagName') %>"
-      autocomplete="off">
-    <label class="form-label-modern" style="margin-top: 0.75rem;"><%= __('form.tagColor') %></label>
-    <div class="color-palette" id="globalColorPalette">
-      <!-- Color swatches rendered by JS -->
+    <div class="tag-manager-toolbar">
+      <div class="tag-manager-search">
+        <i class="fa fa-search" aria-hidden="true"></i>
+        <input type="search" id="tagManagerSearch" autocomplete="off" spellcheck="false"
+               placeholder="<%= __('ui.tags.searchPlaceholder') %>" aria-label="<%= __('ui.tags.searchPlaceholder') %>">
+      </div>
+      <div class="tag-manager-segment" role="radiogroup" aria-label="<%= __('ui.tags.usageFilter') %>">
+        <button type="button" role="radio" data-uso="all" aria-checked="true"><%= __('ui.tags.all') %> <span class="tag-manager-chip" data-cuenta="all"></span></button>
+        <button type="button" role="radio" data-uso="used" aria-checked="false"><%= __('ui.tags.used') %> <span class="tag-manager-chip" data-cuenta="used"></span></button>
+        <button type="button" role="radio" data-uso="unused" aria-checked="false"><%= __('ui.tags.unused') %> <span class="tag-manager-chip" data-cuenta="unused"></span></button>
+      </div>
+      <select id="tagManagerSort" class="filter-select tag-manager-sort" aria-label="<%= __('ui.tags.sort') %>">
+        <option value="name"><%= __('ui.tags.sortName') %></option>
+        <option value="most"><%= __('ui.tags.sortMost') %></option>
+        <option value="least"><%= __('ui.tags.sortLeast') %></option>
+      </select>
     </div>
-    <input type="color" id="globalCustomTagColor" class="custom-color-input" value="#6366f1">
-    <div class="tag-creator-actions">
-      <button type="button" class="btn-modern btn-modern-secondary btn-sm" onclick="closeGlobalTagCreator()">
-        <%= __('buttons.cancel') %>
+
+    <div class="tag-manager-selection" id="tagManagerSelection" hidden>
+      <label class="tag-manager-select-all">
+        <input type="checkbox" id="tagManagerSelectAll">
+        <span id="tagManagerSelectionCount"></span>
+      </label>
+      <div class="tag-manager-merge">
+        <label for="tagManagerMergeTarget"><%= __('ui.tags.mergeInto') %></label>
+        <select id="tagManagerMergeTarget" class="filter-select"></select>
+        <button type="button" class="btn-modern btn-modern-primary btn-sm" id="tagManagerMerge">
+          <i class="fa fa-compress" aria-hidden="true"></i> <%= __('ui.tags.merge') %>
+        </button>
+      </div>
+      <button type="button" class="btn-modern btn-modern-danger btn-sm" id="tagManagerDeleteSelected">
+        <i class="fa fa-trash" aria-hidden="true"></i> <%= __('buttons.delete') %>
       </button>
-      <button type="button" class="btn-modern btn-modern-primary btn-sm" onclick="createGlobalTag()">
-        <i class="fa fa-plus"></i> <%= __('buttons.create') %>
+      <button type="button" class="btn-modern btn-modern-secondary btn-sm" id="tagManagerClearSelection"><%= __('ui.tags.clearSelection') %></button>
+    </div>
+
+    <div class="tag-manager-body">
+      <div id="tagManagerList" class="tag-manager-list" role="list"></div>
+    </div>
+
+    <div class="tag-manager-footer">
+      <button type="button" class="btn-modern btn-modern-secondary" id="tagManagerPurge" hidden>
+        <i class="fa fa-eraser" aria-hidden="true"></i> <span></span>
+      </button>
+      <button type="button" class="btn-modern btn-modern-secondary ms-auto" onclick="closeTagManager()">
+        <%= __('buttons.close') %>
       </button>
     </div>
   </div>

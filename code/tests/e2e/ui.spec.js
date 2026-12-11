@@ -115,6 +115,22 @@ test.describe('lista de rutas', () => {
         await expect.poll(() => lista.evaluate((l) => l.scrollTop)).toBeGreaterThan(100);
     });
 
+    test('desplazar la página con el filtro de tags abierto no devuelve su lista arriba', async ({ page, request }) => {
+        for (let i = 0; i < 40; i++) {
+            await request.post('/api/tags', { data: { name: `e2e-pagina-${String(i).padStart(2, '0')}` } });
+        }
+        await page.setViewportSize({ width: 1280, height: 700 });
+        await page.goto('/');
+        await page.click('#tagsFilterDropdown .tags-filter-button');
+        const lista = page.locator('#tagsFilterMenu .tags-filter-options');
+        await expect(lista).toBeVisible();
+        await lista.evaluate((l) => { l.scrollTop = 300; });
+        await page.evaluate(() => window.scrollBy(0, 40));
+
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+        expect(await lista.evaluate((l) => l.scrollTop)).toBeGreaterThan(250);
+    });
+
     test('doble clic en una fila abre su edición', async ({ page, request }) => {
         await crearRuta(request, '/e2e/doble-clic');
         await page.goto('/');
@@ -209,5 +225,153 @@ test.describe('editor de ruta', () => {
 
         await expect(page.locator('.code-field:has(#respuesta)')).not.toHaveClass(/is-maximized/);
         await expect(page.locator('#routesModal')).toBeVisible();
+    });
+});
+
+test.describe('gestor de tags', () => {
+    async function crearTag(request, name, color = '#6366f1') {
+        const r = await request.post('/api/tags', { data: { name, color } });
+        return (await r.json()).tag;
+    }
+
+    async function crearRutaConTags(request, ruta, tags) {
+        const form = new URLSearchParams({
+            tipo: 'get', ruta, codigo: '200', tiporespuesta: 'json', respuesta: '{}',
+            activo: 'true', rutaActiva: 'true', tags: JSON.stringify(tags)
+        });
+        const r = await request.post('/api/create', {
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            data: form.toString()
+        });
+        expect(r.ok()).toBeTruthy();
+    }
+
+    async function tagsDeRuta(request, ruta) {
+        const datos = await (await request.get('/api/routes')).json();
+        const fila = (Array.isArray(datos) ? datos : datos.routes).find((r) => r.ruta === ruta);
+        return JSON.parse(fila.tags || '[]');
+    }
+
+    async function abrirGestor(page) {
+        await page.goto('/');
+        await page.evaluate(() => openTagManager());
+        await expect(page.locator('#tagManagerModal')).toBeVisible();
+    }
+
+    function fila(page, nombre) {
+        return page.locator('#tagManagerList .tag-row', { has: page.locator('.badge-tag', { hasText: new RegExp(`^${nombre}$`) }) });
+    }
+
+    test('el buscador deja solo los tags que coinciden, sin importar mayúsculas ni tildes', async ({ page, request }) => {
+        await crearTag(request, 'e2e-Pagos-Tarjeta');
+        await crearTag(request, 'e2e-envíos');
+        await abrirGestor(page);
+        await page.fill('#tagManagerSearch', 'ENVIOS');
+
+        await expect(page.locator('#tagManagerList .tag-row')).toHaveCount(1);
+        await expect(page.locator('#tagManagerList .tag-row mark')).toHaveText('envíos');
+    });
+
+    test('Enter en el buscador crea el tag si no existe', async ({ page, request }) => {
+        await abrirGestor(page);
+        await page.fill('#tagManagerSearch', 'e2e-creado-desde-buscador');
+        await expect(page.locator('.tag-row-create')).toBeVisible();
+        await page.keyboard.press('Enter');
+
+        await expect(page.locator('#tagManagerSearch')).toHaveValue('');
+        const { tags } = await (await request.get('/api/tags')).json();
+        expect(tags.some((t) => t.name === 'e2e-creado-desde-buscador')).toBe(true);
+    });
+
+    test('cada tag dice cuántas rutas lo llevan y el filtro "Sin usar" deja los huérfanos', async ({ page, request }) => {
+        const usado = await crearTag(request, 'e2e-uso-usado');
+        await crearTag(request, 'e2e-uso-huerfano');
+        await crearRutaConTags(request, '/e2e/uso/a', [usado]);
+        await crearRutaConTags(request, '/e2e/uso/b', [usado]);
+        await abrirGestor(page);
+        await page.fill('#tagManagerSearch', 'e2e-uso-');
+
+        await expect(fila(page, 'e2e-uso-usado').locator('.tag-row-usage')).toHaveText(/^2 (rutas|routes)$/);
+        await page.click('.tag-manager-segment [data-uso="unused"]');
+        await expect(page.locator('#tagManagerList .tag-row')).toHaveCount(1);
+        await expect(fila(page, 'e2e-uso-huerfano')).toBeVisible();
+    });
+
+    test('pulsar el contador cierra el gestor y filtra la tabla por ese tag', async ({ page, request }) => {
+        const tag = await crearTag(request, 'e2e-ver-rutas');
+        await crearRutaConTags(request, '/e2e/ver-rutas/una', [tag]);
+        await abrirGestor(page);
+        await page.fill('#tagManagerSearch', 'e2e-ver-rutas');
+        await fila(page, 'e2e-ver-rutas').locator('.tag-row-usage').click();
+
+        await expect(page.locator('#tagManagerModal')).toBeHidden();
+        await expect(page.locator('#tagsFilterLabel')).toHaveText('e2e-ver-rutas');
+        await expect(page.locator('#dtList tbody tr')).toHaveCount(1);
+        await expect(page.locator('#dtList tbody')).toContainText('/e2e/ver-rutas/una');
+    });
+
+    test('renombrar un tag cambia también el nombre en las rutas que lo llevan', async ({ page, request }) => {
+        const tag = await crearTag(request, 'e2e-nombre-viejo');
+        await crearRutaConTags(request, '/e2e/renombrar', [tag]);
+        await abrirGestor(page);
+        await page.fill('#tagManagerSearch', 'e2e-nombre-viejo');
+        await fila(page, 'e2e-nombre-viejo').locator('.tag-row-name').dblclick();
+        await page.locator('.tag-row-rename').fill('e2e-nombre-nuevo');
+        await page.keyboard.press('Enter');
+
+        await expect.poll(async () => (await tagsDeRuta(request, '/e2e/renombrar'))[0].name).toBe('e2e-nombre-nuevo');
+        expect((await tagsDeRuta(request, '/e2e/renombrar'))[0].id).toBe(tag.id);
+    });
+
+    test('no se puede renombrar un tag al nombre de otro que ya existe', async ({ request }) => {
+        await crearTag(request, 'e2e-ocupado');
+        const tag = await crearTag(request, 'e2e-libre');
+        const r = await request.put(`/api/tags/${tag.id}`, { data: { name: 'E2E-OCUPADO' } });
+
+        expect(r.status()).toBe(409);
+    });
+
+    test('cambiar el color llega a las rutas, que guardan su propia copia del tag', async ({ request }) => {
+        const tag = await crearTag(request, 'e2e-color', '#6366f1');
+        await crearRutaConTags(request, '/e2e/color', [tag]);
+        await request.put(`/api/tags/${tag.id}`, { data: { color: '#ef4444' } });
+
+        expect((await tagsDeRuta(request, '/e2e/color'))[0].color).toBe('#ef4444');
+    });
+
+    test('fusionar deja el tag destino una sola vez en cada ruta y borra los demás', async ({ page, request }) => {
+        const destino = await crearTag(request, 'e2e-fus-destino');
+        const origen = await crearTag(request, 'e2e-fus-origen');
+        await crearRutaConTags(request, '/e2e/fusion/solo-origen', [origen]);
+        await crearRutaConTags(request, '/e2e/fusion/ambos', [origen, destino]);
+        await crearRutaConTags(request, '/e2e/fusion/destino-mas', [destino]);
+        await abrirGestor(page);
+        await page.fill('#tagManagerSearch', 'e2e-fus-');
+        await fila(page, 'e2e-fus-origen').locator('.tag-row-check').check();
+        await fila(page, 'e2e-fus-destino').locator('.tag-row-check').check();
+
+        await page.selectOption('#tagManagerMergeTarget', destino.id);
+        await page.click('#tagManagerMerge');
+        await page.click('#appDialogOk');
+
+        await expect(page.locator('#tagManagerList .tag-row')).toHaveCount(1);
+        expect((await tagsDeRuta(request, '/e2e/fusion/solo-origen')).map((t) => t.id)).toEqual([destino.id]);
+        expect((await tagsDeRuta(request, '/e2e/fusion/ambos')).map((t) => t.id)).toEqual([destino.id]);
+        const { tags } = await (await request.get('/api/tags')).json();
+        expect(tags.some((t) => t.id === origen.id)).toBe(false);
+    });
+
+    test('"Eliminar sin usar" borra solo los tags que no lleva ninguna ruta', async ({ page, request }) => {
+        const usado = await crearTag(request, 'e2e-purga-usado');
+        await crearTag(request, 'e2e-purga-huerfano');
+        await crearRutaConTags(request, '/e2e/purga', [usado]);
+        await abrirGestor(page);
+        await page.click('#tagManagerPurge');
+        await page.click('#appDialogOk');
+
+        await expect(page.locator('#tagManagerPurge')).toBeHidden();
+        const { tags } = await (await request.get('/api/tags')).json();
+        expect(tags.map((t) => t.name)).toContain('e2e-purga-usado');
+        expect(tags.every((t) => t.routes > 0)).toBe(true);
     });
 });
