@@ -99,6 +99,22 @@ test.describe('lista de rutas', () => {
         await expect(page.locator('#moreFiltersCount')).toBeHidden();
     });
 
+    test('la lista del filtro de tags se puede recorrer con la rueda sin que vuelva arriba', async ({ page, request }) => {
+        for (let i = 0; i < 40; i++) {
+            await request.post('/api/tags', { data: { name: `e2e-rueda-${String(i).padStart(2, '0')}` } });
+        }
+        await page.setViewportSize({ width: 1280, height: 700 });
+        await page.goto('/');
+        await page.click('#tagsFilterDropdown .tags-filter-button');
+        const lista = page.locator('#tagsFilterMenu .tags-filter-options');
+        await expect(lista).toBeVisible();
+        const caja = await lista.boundingBox();
+        await page.mouse.move(caja.x + 40, caja.y + 60);
+        await page.mouse.wheel(0, 400);
+
+        await expect.poll(() => lista.evaluate((l) => l.scrollTop)).toBeGreaterThan(100);
+    });
+
     test('doble clic en una fila abre su edición', async ({ page, request }) => {
         await crearRuta(request, '/e2e/doble-clic');
         await page.goto('/');
