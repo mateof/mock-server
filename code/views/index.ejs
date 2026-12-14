@@ -1346,6 +1346,7 @@
       const margen = 12;
 
       // Alto de lo que no es la lista: selector de modo, buscador y avisos
+      const desplazamiento = lista.scrollTop;
       lista.style.maxHeight = 'none';
       const altoFijo = menu.offsetHeight - lista.offsetHeight;
 
@@ -1353,6 +1354,7 @@
       // vuelca hacia arriba si no cabe debajo
       const hueco = Math.max(r.top - margen, window.innerHeight - r.bottom - margen);
       lista.style.maxHeight = Math.max(160, hueco - altoFijo) + 'px';
+      lista.scrollTop = desplazamiento;
     }
 
     posicionarMenuFlotante(menu, boton, 'izquierda');
@@ -5854,207 +5856,459 @@
   });
 
   // ===== GLOBAL TAG MANAGER =====
-  const globalPredefinedColors = [
-    '#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#f97316', '#f59e0b',
-    '#10b981', '#14b8a6', '#06b6d4', '#3b82f6', '#374151', '#1e293b'
-  ];
+  const GestorTags = {
+    tags: [],
+    busqueda: '',
+    uso: 'all',
+    orden: 'name',
+    seleccion: new Set(),
+    renombrando: null,
+    borrando: null,
+    temporizadorBorrado: null,
+    colores: ['#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#f97316', '#f59e0b', '#10b981', '#14b8a6', '#06b6d4', '#3b82f6'],
+    iniciado: false,
+
+    el(id) { return document.getElementById(id); },
+
+    seguro(texto) {
+      return String(texto ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    },
+
+    normalizar(texto) {
+      return String(texto || '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+    },
+
+    iniciar() {
+      if (this.iniciado) return;
+      this.iniciado = true;
+      const modal = this.el('tagManagerModal');
+
+      this.el('tagManagerSearch').addEventListener('input', (e) => {
+        this.busqueda = e.target.value;
+        this.pintar();
+      });
+      this.el('tagManagerSearch').addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const nombre = this.busqueda.trim();
+        if (nombre && !this.existe(nombre)) this.crear(nombre);
+      });
+      modal.querySelectorAll('.tag-manager-segment [data-uso]').forEach(boton => {
+        boton.addEventListener('click', () => {
+          this.uso = boton.dataset.uso;
+          this.pintar();
+        });
+      });
+      this.el('tagManagerSort').addEventListener('change', (e) => {
+        this.orden = e.target.value;
+        this.pintar();
+      });
+      this.el('tagManagerSelectAll').addEventListener('change', (e) => {
+        const visibles = this.visibles().map(tag => tag.id);
+        visibles.forEach(id => (e.target.checked ? this.seleccion.add(id) : this.seleccion.delete(id)));
+        this.pintar();
+      });
+      this.el('tagManagerClearSelection').addEventListener('click', () => {
+        this.seleccion.clear();
+        this.pintar();
+      });
+      this.el('tagManagerMerge').addEventListener('click', () => this.fusionar());
+      this.el('tagManagerDeleteSelected').addEventListener('click', () => this.borrarVarios([...this.seleccion]));
+      this.el('tagManagerPurge').addEventListener('click', () => this.borrarVarios(this.tags.filter(tag => !tag.routes).map(tag => tag.id), true));
+
+      this.el('tagManagerList').addEventListener('click', (e) => this.alPulsarLista(e));
+      this.el('tagManagerList').addEventListener('change', (e) => this.alCambiarLista(e));
+      this.el('tagManagerList').addEventListener('keydown', (e) => this.alTeclearLista(e));
+      this.el('tagManagerList').addEventListener('focusout', (e) => {
+        if (!e.target.classList.contains('tag-row-rename')) return;
+        const id = e.target.closest('.tag-row').dataset.tagId;
+        if (this.renombrando === id) this.terminarRenombrar(id, e.target.value);
+      });
+      this.el('tagManagerList').addEventListener('dblclick', (e) => {
+        const fila = e.target.closest('.tag-row');
+        if (fila && e.target.closest('.tag-row-name')) this.empezarRenombrar(fila.dataset.tagId);
+      });
+
+      modal.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || e.target.classList.contains('tag-row-rename')) return;
+        e.preventDefault();
+        closeTagManager();
+      });
+      modal.addEventListener('mousedown', (e) => {
+        if (e.target === modal) closeTagManager();
+      });
+    },
+
+    async cargar() {
+      try {
+        const respuesta = await fetch('/api/tags');
+        const datos = await respuesta.json();
+        if (datos.success) this.tags = datos.tags;
+      } catch (e) {
+        showToast(t('ui.tags.loadError'), 'error');
+      }
+      const ids = new Set(this.tags.map(tag => tag.id));
+      this.seleccion.forEach(id => { if (!ids.has(id)) this.seleccion.delete(id); });
+      this.pintar();
+    },
+
+    existe(nombre) {
+      const buscado = nombre.trim().toLowerCase();
+      return this.tags.some(tag => tag.name.toLowerCase() === buscado);
+    },
+
+    filtrados(uso) {
+      const consulta = this.normalizar(this.busqueda.trim());
+      return this.tags.filter(tag => {
+        if (consulta && !this.normalizar(tag.name).includes(consulta)) return false;
+        if (uso === 'used') return tag.routes > 0;
+        if (uso === 'unused') return !tag.routes;
+        return true;
+      });
+    },
+
+    visibles() {
+      const porNombre = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+      const lista = this.filtrados(this.uso);
+      if (this.orden === 'most') return lista.sort((a, b) => (b.routes - a.routes) || porNombre(a, b));
+      if (this.orden === 'least') return lista.sort((a, b) => (a.routes - b.routes) || porNombre(a, b));
+      return lista.sort(porNombre);
+    },
+
+    resaltar(nombre) {
+      const consulta = this.normalizar(this.busqueda.trim());
+      if (!consulta) return this.seguro(nombre);
+      const inicio = this.normalizar(nombre).indexOf(consulta);
+      if (inicio < 0) return this.seguro(nombre);
+      const fin = inicio + consulta.length;
+      return `${this.seguro(nombre.slice(0, inicio))}<mark>${this.seguro(nombre.slice(inicio, fin))}</mark>${this.seguro(nombre.slice(fin))}`;
+    },
+
+    textoUso(n) {
+      return n ? t(n === 1 ? 'ui.tags.oneRoute' : 'ui.tags.nRoutes', { count: n }) : t('ui.tags.noRoutes');
+    },
+
+    fila(tag) {
+      const nombre = this.seguro(tag.name);
+      const marcado = this.seleccion.has(tag.id);
+      const enNombre = this.renombrando === tag.id
+        ? `<input type="text" class="form-control-modern tag-row-rename" value="${nombre}" maxlength="60" aria-label="${this.seguro(t('ui.tags.renameLabel', { name: tag.name }))}">`
+        : `<span class="badge-tag" style="background: ${this.seguro(tag.color)};"><span class="tag-row-label">${this.resaltar(tag.name)}</span></span>`;
+      const acciones = this.borrando === tag.id
+        ? `<button type="button" class="btn-tag-confirm-delete" data-accion="confirmar-borrado">
+             <i class="fa fa-exclamation-triangle" aria-hidden="true"></i> ${this.seguro(tag.routes ? t('ui.tags.confirmDeleteUsed', { count: tag.routes }) : t('ui.tags.confirmDelete'))}
+           </button>`
+        : `<button type="button" class="tag-row-btn" data-accion="renombrar" title="${this.seguro(t('ui.tags.rename'))}" aria-label="${this.seguro(t('ui.tags.renameLabel', { name: tag.name }))}"><i class="fa fa-pencil" aria-hidden="true"></i></button>
+           <button type="button" class="tag-row-btn tag-row-btn-danger" data-accion="borrar" title="${this.seguro(t('buttons.delete'))}" aria-label="${this.seguro(t('ui.tags.deleteLabel', { name: tag.name }))}"><i class="fa fa-trash" aria-hidden="true"></i></button>`;
+
+      return `
+        <div class="tag-row${marcado ? ' is-selected' : ''}" role="listitem" data-tag-id="${this.seguro(tag.id)}">
+          <input type="checkbox" class="tag-row-check" ${marcado ? 'checked' : ''} aria-label="${this.seguro(t('ui.tags.selectLabel', { name: tag.name }))}">
+          <input type="color" class="tag-row-color" value="${this.seguro(tag.color)}" aria-label="${this.seguro(t('ui.tags.colorLabel', { name: tag.name }))}" title="${this.seguro(t('ui.tags.changeColor'))}">
+          <span class="tag-row-name" title="${this.seguro(t('ui.tags.dblclickRename'))}">${enNombre}</span>
+          <button type="button" class="tag-row-usage" data-accion="ver-rutas" ${tag.routes ? '' : 'disabled'}
+                  title="${tag.routes ? this.seguro(t('ui.tags.showRoutes')) : ''}">${this.seguro(this.textoUso(tag.routes))}</button>
+          <div class="tag-row-actions">${acciones}</div>
+        </div>`;
+    },
+
+    pintar() {
+      const modal = this.el('tagManagerModal');
+      if (!modal) return;
+      const lista = this.el('tagManagerList');
+      const visibles = this.visibles();
+      const nombre = this.busqueda.trim();
+
+      this.el('tagManagerTotal').textContent = t('ui.tags.total', { count: this.tags.length });
+      ['all', 'used', 'unused'].forEach(uso => {
+        modal.querySelector(`[data-cuenta="${uso}"]`).textContent = this.filtrados(uso).length;
+        modal.querySelector(`[data-uso="${uso}"]`).setAttribute('aria-checked', String(this.uso === uso));
+      });
+
+      let html = '';
+      if (nombre && !this.existe(nombre)) {
+        html += `<button type="button" class="tag-row-create" data-accion="crear">
+                   <i class="fa fa-plus" aria-hidden="true"></i> ${this.seguro(t('ui.tags.create', { name: nombre }))}
+                   <kbd class="app-kbd">↵</kbd>
+                 </button>`;
+      }
+      if (visibles.length) {
+        html += visibles.map(tag => this.fila(tag)).join('');
+      } else if (!this.tags.length) {
+        html += `<div class="empty-state"><i class="fa fa-tags" aria-hidden="true"></i><p>${this.seguro(t('ui.tags.emptyAll'))}</p></div>`;
+      } else {
+        html += `<div class="empty-state"><i class="fa fa-search" aria-hidden="true"></i><p>${this.seguro(t('ui.tags.emptyFiltered'))}</p></div>`;
+      }
+      lista.innerHTML = html;
+
+      const enEdicion = lista.querySelector('.tag-row-rename');
+      if (enEdicion) {
+        enEdicion.focus();
+        enEdicion.select();
+      }
+
+      this.pintarSeleccion(visibles);
+
+      const sinUso = this.tags.filter(tag => !tag.routes).length;
+      const purgar = this.el('tagManagerPurge');
+      purgar.hidden = sinUso === 0;
+      purgar.querySelector('span').textContent = t('ui.tags.purgeUnused', { count: sinUso });
+    },
+
+    pintarSeleccion(visibles) {
+      const barra = this.el('tagManagerSelection');
+      const total = this.seleccion.size;
+      barra.hidden = total === 0;
+      if (!total) return;
+
+      this.el('tagManagerSelectionCount').textContent = t('ui.tags.selected', { count: total });
+      const todos = this.el('tagManagerSelectAll');
+      const marcadosVisibles = visibles.filter(tag => this.seleccion.has(tag.id)).length;
+      todos.checked = visibles.length > 0 && marcadosVisibles === visibles.length;
+      todos.indeterminate = marcadosVisibles > 0 && marcadosVisibles < visibles.length;
+
+      const elegidos = this.tags.filter(tag => this.seleccion.has(tag.id)).sort((a, b) => b.routes - a.routes);
+      const destino = this.el('tagManagerMergeTarget');
+      const previo = destino.value;
+      destino.innerHTML = elegidos.map(tag => `<option value="${this.seguro(tag.id)}">${this.seguro(tag.name)}</option>`).join('');
+      if (elegidos.some(tag => tag.id === previo)) destino.value = previo;
+      const puedeFusionar = total >= 2;
+      destino.disabled = !puedeFusionar;
+      this.el('tagManagerMerge').disabled = !puedeFusionar;
+    },
+
+    alPulsarLista(e) {
+      const boton = e.target.closest('[data-accion]');
+      if (!boton) return;
+      const fila = boton.closest('.tag-row');
+      const id = fila && fila.dataset.tagId;
+      const accion = boton.dataset.accion;
+
+      if (accion === 'crear') this.crear(this.busqueda.trim());
+      else if (accion === 'renombrar') this.empezarRenombrar(id);
+      else if (accion === 'borrar') this.prepararBorrado(id);
+      else if (accion === 'confirmar-borrado') this.borrarUno(id);
+      else if (accion === 'ver-rutas') this.verRutas(id);
+    },
+
+    alCambiarLista(e) {
+      const fila = e.target.closest('.tag-row');
+      if (!fila) return;
+      const id = fila.dataset.tagId;
+      if (e.target.classList.contains('tag-row-check')) {
+        if (e.target.checked) this.seleccion.add(id);
+        else this.seleccion.delete(id);
+        this.pintar();
+      } else if (e.target.classList.contains('tag-row-color')) {
+        this.guardar(id, { color: e.target.value });
+      }
+    },
+
+    alTeclearLista(e) {
+      if (!e.target.classList.contains('tag-row-rename')) return;
+      const id = e.target.closest('.tag-row').dataset.tagId;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.terminarRenombrar(id, e.target.value);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.renombrando = null;
+        this.pintar();
+        this.enfocarFila(id, '[data-accion="renombrar"]');
+      }
+    },
+
+    enfocarFila(id, selector) {
+      const fila = this.el('tagManagerList').querySelector(`.tag-row[data-tag-id="${CSS.escape(id)}"]`);
+      const objetivo = fila && fila.querySelector(selector);
+      if (objetivo) objetivo.focus();
+    },
+
+    empezarRenombrar(id) {
+      this.renombrando = id;
+      this.borrando = null;
+      this.pintar();
+    },
+
+    async terminarRenombrar(id, valor) {
+      const tag = this.tags.find(item => item.id === id);
+      const nombre = String(valor || '').trim();
+      this.renombrando = null;
+      if (!tag || !nombre || nombre === tag.name) {
+        this.pintar();
+        return;
+      }
+      const ok = await this.guardar(id, { name: nombre });
+      if (ok) this.enfocarFila(id, '[data-accion="renombrar"]');
+    },
+
+    async guardar(id, cambios) {
+      try {
+        const respuesta = await fetch(`/api/tags/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cambios)
+        });
+        const datos = await respuesta.json();
+        if (!datos.success) {
+          showToast(respuesta.status === 409 ? t('ui.tags.nameTaken', { name: cambios.name }) : (datos.error || t('ui.tags.saveError')), 'error');
+          this.pintar();
+          return false;
+        }
+        await this.alCambiar();
+        return true;
+      } catch (e) {
+        showToast(t('ui.tags.saveError'), 'error');
+        this.pintar();
+        return false;
+      }
+    },
+
+    async crear(nombre) {
+      if (!nombre) return;
+      const color = this.colores[this.tags.length % this.colores.length];
+      try {
+        const respuesta = await fetch('/api/tags', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: nombre, color })
+        });
+        const datos = await respuesta.json();
+        if (!datos.success) {
+          showToast(datos.error || t('errors.creatingTag'), 'error');
+          return;
+        }
+        this.busqueda = '';
+        this.el('tagManagerSearch').value = '';
+        await this.alCambiar();
+        showToast(t('ui.tags.created', { name: datos.tag.name }), 'success');
+        this.el('tagManagerSearch').focus();
+      } catch (e) {
+        showToast(t('errors.creatingTag'), 'error');
+      }
+    },
+
+    prepararBorrado(id) {
+      this.borrando = id;
+      this.renombrando = null;
+      this.pintar();
+      this.enfocarFila(id, '[data-accion="confirmar-borrado"]');
+      clearTimeout(this.temporizadorBorrado);
+      this.temporizadorBorrado = setTimeout(() => {
+        if (this.borrando !== id) return;
+        this.borrando = null;
+        this.pintar();
+      }, 4000);
+    },
+
+    async borrarUno(id) {
+      if (this.borrando !== id) return;
+      this.borrando = null;
+      clearTimeout(this.temporizadorBorrado);
+      await this.borrar([id]);
+    },
+
+    async borrarVarios(ids, sinUso = false) {
+      if (!ids.length) return;
+      const rutas = this.tags.filter(tag => ids.includes(tag.id)).reduce((suma, tag) => suma + (tag.routes || 0), 0);
+      const mensaje = sinUso
+        ? t('ui.tags.confirmPurge', { count: ids.length })
+        : t(rutas ? 'ui.tags.confirmDeleteManyUsed' : 'ui.tags.confirmDeleteMany', { count: ids.length, routes: rutas });
+      if (!await Dialog.confirm(mensaje, { peligro: true, textoOk: t('buttons.delete') })) return;
+      await this.borrar(ids);
+    },
+
+    async borrar(ids) {
+      let fallos = 0;
+      for (const id of ids) {
+        try {
+          const respuesta = await fetch(`/api/tags/${encodeURIComponent(id)}`, { method: 'DELETE' });
+          const datos = await respuesta.json();
+          if (!datos.success) fallos += 1;
+        } catch (e) {
+          fallos += 1;
+        }
+        this.seleccion.delete(id);
+        selectedFilterTags = selectedFilterTags.filter(filtro => filtro !== id);
+      }
+      if (fallos) showToast(t('ui.tags.deleteError'), 'error');
+      else showToast(t('ui.tags.deleted', { count: ids.length }), 'success');
+      updateTagFilterLabel();
+      await this.alCambiar();
+    },
+
+    async fusionar() {
+      const destino = this.el('tagManagerMergeTarget').value;
+      const origenes = [...this.seleccion].filter(id => id !== destino);
+      const tagDestino = this.tags.find(tag => tag.id === destino);
+      if (!tagDestino || !origenes.length) return;
+
+      const nombres = this.tags.filter(tag => origenes.includes(tag.id)).map(tag => tag.name).join(', ');
+      if (!await Dialog.confirm(t('ui.tags.confirmMerge', { sources: nombres, target: tagDestino.name }), { textoOk: t('ui.tags.merge') })) return;
+
+      try {
+        const respuesta = await fetch('/api/tags/merge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sources: origenes, target: destino })
+        });
+        const datos = await respuesta.json();
+        if (!datos.success) {
+          showToast(datos.error || t('ui.tags.mergeError'), 'error');
+          return;
+        }
+        this.seleccion.clear();
+        const filtrabaOrigen = selectedFilterTags.some(id => origenes.includes(id));
+        selectedFilterTags = selectedFilterTags.filter(id => !origenes.includes(id));
+        if (filtrabaOrigen && !selectedFilterTags.includes(destino)) selectedFilterTags.push(destino);
+        showToast(t('ui.tags.merged', { count: datos.merged, target: tagDestino.name, routes: datos.routes }), 'success');
+        await this.alCambiar();
+      } catch (e) {
+        showToast(t('ui.tags.mergeError'), 'error');
+      }
+    },
+
+    verRutas(id) {
+      selectedFilterTags = [id];
+      renderTagFilterMenu();
+      updateTagFilterLabel();
+      applyFilters();
+      closeTagManager();
+    },
+
+    sincronizarModulos() {
+      const porId = new Map(this.tags.map(tag => [tag.id, { id: tag.id, name: tag.name, color: tag.color }]));
+      [TagsModule, ImportTagsModule].forEach(modulo => {
+        modulo.availableTags = [...porId.values()];
+        modulo.selectedTags = modulo.selectedTags.filter(tag => porId.has(tag.id)).map(tag => porId.get(tag.id));
+        modulo.renderTagSelector();
+      });
+    },
+
+    async alCambiar() {
+      await this.cargar();
+      this.sincronizarModulos();
+      await initTagFilter();
+      updateTagFilterLabel();
+      tabla.ajax.reload(null, false);
+    }
+  };
 
   function openTagManager() {
-    renderGlobalTagManager();
+    GestorTags.iniciar();
+    GestorTags.renombrando = null;
+    GestorTags.borrando = null;
     document.getElementById('tagManagerModal').style.display = 'flex';
+    GestorTags.pintar();
+    GestorTags.cargar();
+    document.getElementById('tagManagerSearch').focus();
   }
 
   function closeTagManager() {
+    GestorTags.renombrando = null;
+    GestorTags.borrando = null;
     document.getElementById('tagManagerModal').style.display = 'none';
-  }
-
-  function renderGlobalTagManager() {
-    const container = document.getElementById('tagManagerList');
-    if (!container) return;
-
-    const tags = TagsModule.availableTags;
-
-    if (tags.length === 0) {
-      container.innerHTML = `<div class="empty-state"><i class="fa fa-inbox"></i><p>${t('empty.noTags')}</p></div>`;
-      return;
-    }
-
-    container.innerHTML = tags.map(tag => `
-      <div class="tag-manager-item" data-tag-id="${tag.id}">
-        <span class="badge-tag" style="background: ${tag.color};">${escapeHtml(tag.name)}</span>
-        <div class="tag-manager-actions">
-          <input type="color" class="tag-color-picker" value="${tag.color}"
-            onchange="updateGlobalTagColor('${tag.id}', this.value)" title="Cambiar color">
-          <button type="button" class="btn-tag-delete" onclick="prepareDeleteTag('${tag.id}')" title="${t('buttons.delete')}">
-            <i class="fa fa-trash"></i>
-          </button>
-          <button type="button" class="btn-tag-confirm-delete" style="display: none;" onclick="confirmDeleteTag('${tag.id}')">
-            <i class="fa fa-exclamation-triangle"></i> ${t('buttons.delete')}?
-          </button>
-        </div>
-      </div>
-    `).join('');
-  }
-
-  async function updateGlobalTagColor(tagId, color) {
-    try {
-      const response = await fetch(`/api/tags/${tagId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ color })
-      });
-      const data = await response.json();
-
-      if (data.success) {
-        const tag = TagsModule.availableTags.find(t => t.id === tagId);
-        if (tag) tag.color = color;
-        const selectedTag = TagsModule.selectedTags.find(t => t.id === tagId);
-        if (selectedTag) selectedTag.color = color;
-
-        const importTag = ImportTagsModule.availableTags.find(t => t.id === tagId);
-        if (importTag) importTag.color = color;
-        const importSelectedTag = ImportTagsModule.selectedTags.find(t => t.id === tagId);
-        if (importSelectedTag) importSelectedTag.color = color;
-
-        renderGlobalTagManager();
-        TagsModule.renderTagSelector();
-        ImportTagsModule.renderTagSelector();
-        initTagFilter();
-        tabla.ajax.reload(null, false);
-      }
-    } catch (e) {
-      console.error('Error updating tag color:', e);
-    }
-  }
-
-  let pendingDeleteTagId = null;
-
-  function prepareDeleteTag(tagId) {
-    // Reset any other pending delete
-    if (pendingDeleteTagId && pendingDeleteTagId !== tagId) {
-      cancelPendingDelete();
-    }
-
-    pendingDeleteTagId = tagId;
-    const item = document.querySelector(`.tag-manager-item[data-tag-id="${tagId}"]`);
-    if (!item) return;
-
-    const deleteBtn = item.querySelector('.btn-tag-delete');
-    const confirmBtn = item.querySelector('.btn-tag-confirm-delete');
-    if (deleteBtn) deleteBtn.style.display = 'none';
-    if (confirmBtn) confirmBtn.style.display = 'inline-flex';
-
-    // Auto-cancel after 3 seconds
-    setTimeout(() => {
-      if (pendingDeleteTagId === tagId) {
-        cancelPendingDelete();
-      }
-    }, 3000);
-  }
-
-  function cancelPendingDelete() {
-    if (!pendingDeleteTagId) return;
-    const item = document.querySelector(`.tag-manager-item[data-tag-id="${pendingDeleteTagId}"]`);
-    if (item) {
-      const deleteBtn = item.querySelector('.btn-tag-delete');
-      const confirmBtn = item.querySelector('.btn-tag-confirm-delete');
-      if (deleteBtn) deleteBtn.style.display = 'inline-flex';
-      if (confirmBtn) confirmBtn.style.display = 'none';
-    }
-    pendingDeleteTagId = null;
-  }
-
-  async function confirmDeleteTag(tagId) {
-    if (pendingDeleteTagId !== tagId) return;
-
-    try {
-      const response = await fetch(`/api/tags/${tagId}`, {
-        method: 'DELETE'
-      });
-      const data = await response.json();
-
-      if (data.success) {
-        pendingDeleteTagId = null;
-        TagsModule.availableTags = TagsModule.availableTags.filter(t => t.id !== tagId);
-        TagsModule.selectedTags = TagsModule.selectedTags.filter(t => t.id !== tagId);
-        ImportTagsModule.availableTags = ImportTagsModule.availableTags.filter(t => t.id !== tagId);
-        ImportTagsModule.selectedTags = ImportTagsModule.selectedTags.filter(t => t.id !== tagId);
-
-        renderGlobalTagManager();
-        TagsModule.renderTagSelector();
-        ImportTagsModule.renderTagSelector();
-        initTagFilter();
-        tabla.ajax.reload(null, false);
-      } else {
-        showToast(data.error || 'Error eliminando tag', 'error');
-      }
-    } catch (e) {
-      showToast('Error eliminando tag', 'error');
-    }
-  }
-
-  function openTagCreatorFromManager() {
-    document.getElementById('globalNewTagName').value = '';
-    document.getElementById('globalCustomTagColor').value = '#6366f1';
-    renderGlobalColorPalette();
-    document.getElementById('globalTagCreatorPopup').style.display = 'flex';
-  }
-
-  function closeGlobalTagCreator() {
-    document.getElementById('globalTagCreatorPopup').style.display = 'none';
-  }
-
-  function renderGlobalColorPalette() {
-    const container = document.getElementById('globalColorPalette');
-    if (!container) return;
-
-    container.innerHTML = globalPredefinedColors.map((color, i) => `
-      <button type="button" class="color-swatch ${i === 0 ? 'selected' : ''}"
-        style="background: ${color};"
-        data-color="${color}"
-        onclick="selectGlobalColor('${color}')">
-      </button>
-    `).join('');
-  }
-
-  function selectGlobalColor(color) {
-    document.querySelectorAll('#globalColorPalette .color-swatch').forEach(el => el.classList.remove('selected'));
-    const swatch = document.querySelector(`#globalColorPalette .color-swatch[data-color="${color}"]`);
-    if (swatch) swatch.classList.add('selected');
-    document.getElementById('globalCustomTagColor').value = color;
-  }
-
-  async function createGlobalTag() {
-    const name = document.getElementById('globalNewTagName').value.trim();
-    const color = document.getElementById('globalCustomTagColor').value;
-
-    if (!name) {
-      showToast(t('validation.tagNameRequired'), 'warning');
-      return;
-    }
-
-    try {
-      const response = await fetch('/api/tags', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, color })
-      });
-      const data = await response.json();
-
-      if (data.success) {
-        TagsModule.availableTags.push(data.tag);
-        ImportTagsModule.availableTags.push(data.tag);
-        renderGlobalTagManager();
-        TagsModule.renderTagSelector();
-        ImportTagsModule.renderTagSelector();
-        initTagFilter();
-        closeGlobalTagCreator();
-      } else {
-        showToast(data.error || t('errors.creatingTag'), 'error');
-      }
-    } catch (e) {
-      showToast(t('errors.creatingTag'), 'error');
-    }
   }
 
   let deleteRouteId = null;

@@ -900,6 +900,101 @@ async function deleteTag(id) {
     });
 }
 
+class TagError extends Error {
+    constructor(message, status) {
+        super(message);
+        this.name = 'TagError';
+        this.status = status;
+    }
+}
+
+function consultar(metodo, sql, params = []) {
+    return new Promise((resolve, reject) => {
+        _db[metodo](sql, params, function (err, resultado) {
+            if (err) reject(err);
+            else resolve(metodo === 'run' ? this : resultado);
+        });
+    });
+}
+
+async function reescribirTagsDeRutas(transformar) {
+    const filas = await consultar('all', `SELECT id, tags FROM rutas WHERE tags IS NOT NULL AND tags != '' AND tags != '[]'`);
+    let cambiadas = 0;
+    for (const fila of filas) {
+        let tags;
+        try { tags = JSON.parse(fila.tags); } catch (e) { continue; }
+        if (!Array.isArray(tags)) continue;
+        const nuevos = transformar(tags);
+        if (!nuevos) continue;
+        await consultar('run', 'UPDATE rutas SET tags = ? WHERE id = ?', [JSON.stringify(nuevos), fila.id]);
+        cambiadas += 1;
+    }
+    return cambiadas;
+}
+
+async function getTagUsage() {
+    const filas = await consultar('all', `SELECT tags FROM rutas WHERE tags IS NOT NULL AND tags != '' AND tags != '[]'`);
+    const usos = {};
+    for (const fila of filas) {
+        let tags;
+        try { tags = JSON.parse(fila.tags); } catch (e) { continue; }
+        if (!Array.isArray(tags)) continue;
+        for (const id of new Set(tags.map(tag => tag && tag.id).filter(Boolean))) {
+            usos[id] = (usos[id] || 0) + 1;
+        }
+    }
+    return usos;
+}
+
+async function updateTag(id, { name, color } = {}) {
+    const actual = await consultar('get', 'SELECT * FROM tags WHERE id = ?', [id]);
+    if (!actual) throw new TagError('Tag not found', 404);
+
+    const nombre = name === undefined ? actual.name : String(name).trim();
+    if (!nombre) throw new TagError('Tag name is required', 400);
+    const nuevoColor = color || actual.color;
+
+    if (nombre.toLowerCase() !== actual.name.toLowerCase()) {
+        const otro = await consultar('get', 'SELECT id FROM tags WHERE name = ? COLLATE NOCASE AND id != ?', [nombre, id]);
+        if (otro) throw new TagError(`A tag named "${nombre}" already exists`, 409);
+    }
+
+    await consultar('run', 'UPDATE tags SET name = ?, color = ? WHERE id = ?', [nombre, nuevoColor, id]);
+    const rutas = await reescribirTagsDeRutas(tags => {
+        if (!tags.some(tag => tag && tag.id === id)) return null;
+        return tags.map(tag => (tag && tag.id === id ? { ...tag, name: nombre, color: nuevoColor } : tag));
+    });
+
+    console.log(`[DB] Tag ${id} actualizado: ${nombre} (${nuevoColor}) en ${rutas} ruta(s)`);
+    return { tag: { ...actual, name: nombre, color: nuevoColor }, routes: rutas };
+}
+
+async function mergeTags(sourceIds, targetId) {
+    const origenes = [...new Set((sourceIds || []).filter(id => id && id !== targetId))];
+    if (!origenes.length) throw new TagError('No source tags provided', 400);
+
+    const destino = await consultar('get', 'SELECT * FROM tags WHERE id = ?', [targetId]);
+    if (!destino) throw new TagError('Target tag not found', 404);
+
+    const marcaDestino = { id: destino.id, name: destino.name, color: destino.color };
+    const rutas = await reescribirTagsDeRutas(tags => {
+        if (!tags.some(tag => tag && origenes.includes(tag.id))) return null;
+        const resultado = [];
+        for (const tag of tags) {
+            const esDestino = tag && (tag.id === targetId || origenes.includes(tag.id));
+            if (!esDestino) resultado.push(tag);
+            else if (!resultado.some(t => t && t.id === targetId)) resultado.push(marcaDestino);
+        }
+        return resultado;
+    });
+
+    const huecos = origenes.map(() => '?').join(', ');
+    await consultar('run', `DELETE FROM tags WHERE id IN (${huecos})`, origenes);
+
+    console.log(`[DB] ${origenes.length} tag(s) fusionados en ${destino.name} (${rutas} ruta(s))`);
+    return { tag: destino, merged: origenes.length, routes: rutas };
+}
+
 // ===== PROXY FALLBACKS FUNCTIONS =====
 
 // Get active proxy fallbacks for a route (ordered)
@@ -1293,6 +1388,10 @@ exports.getAllTags = getAllTags;
 exports.getOrCreateTag = getOrCreateTag;
 exports.updateTagColor = updateTagColor;
 exports.deleteTag = deleteTag;
+exports.getTagUsage = getTagUsage;
+exports.updateTag = updateTag;
+exports.mergeTags = mergeTags;
+exports.TagError = TagError;
 exports.getProxyFallbacks = getProxyFallbacks;
 exports.getAllProxyFallbacks = getAllProxyFallbacks;
 exports.saveProxyFallbacks = saveProxyFallbacks;

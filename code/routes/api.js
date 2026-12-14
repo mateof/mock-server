@@ -1063,8 +1063,8 @@ router.put('/graphql-proxy-url/:routeId', async function(req, res) {
 /* Obtener todos los tags */
 router.get('/tags', async function(req, res) {
     try {
-        const tags = await sqliteService.getAllTags();
-        res.json({ success: true, tags });
+        const [tags, usos] = await Promise.all([sqliteService.getAllTags(), sqliteService.getTagUsage()]);
+        res.json({ success: true, tags: tags.map(tag => ({ ...tag, routes: usos[tag.id] || 0 })) });
     } catch (err) {
         console.error(`[API] Error obteniendo tags: ${err.message}`);
         res.status(500).json({ success: false, error: err.message });
@@ -1088,16 +1088,30 @@ router.post('/tags', async function(req, res) {
 
 /* Actualizar color de tag */
 router.put('/tags/:id', async function(req, res) {
-    const { color } = req.body;
-    if (!color) {
-        return res.status(400).json({ success: false, error: 'Color is required' });
+    const { name, color } = req.body;
+    if (name === undefined && !color) {
+        return res.status(400).json({ success: false, error: 'Name or color is required' });
     }
     try {
-        await sqliteService.updateTagColor(req.params.id, color);
-        res.json({ success: true });
+        const resultado = await sqliteService.updateTag(req.params.id, { name, color });
+        res.json({ success: true, ...resultado });
     } catch (err) {
         console.error(`[API] Error actualizando tag: ${err.message}`);
-        res.status(500).json({ success: false, error: err.message });
+        res.status(err.status || 500).json({ success: false, error: err.message });
+    }
+});
+
+router.post('/tags/merge', async function(req, res) {
+    const { sources, target } = req.body;
+    if (!Array.isArray(sources) || !sources.length || !target) {
+        return res.status(400).json({ success: false, error: 'sources and target are required' });
+    }
+    try {
+        const resultado = await sqliteService.mergeTags(sources, target);
+        res.json({ success: true, ...resultado });
+    } catch (err) {
+        console.error(`[API] Error fusionando tags: ${err.message}`);
+        res.status(err.status || 500).json({ success: false, error: err.message });
     }
 });
 
